@@ -1275,7 +1275,72 @@
     ctx.restore();
   }
 
-  G.FableVsAstra = {init, frame, get duration() { return DUR; }, events, W, H,
+  // ------------------------------------------------------------------ the Shorts cover (thumbnail), 1080×1920 design space
+  /* Modelled on the reference channel's custom covers: a glowing brand-colour gradient, the model names big and
+     centred (a serif for Claude, a heavy geometric sans for GPT, like each brand), and a handwritten yellow
+     kicker with a scribbled underline. Ours adds what theirs never has: the two characters acting out the joke. */
+  function thumbnail(ctx) {
+    const SER = '"Bitstream Charter", "Liberation Serif", serif', SAN = '"Inter Display", "Inter", sans-serif';
+    const seam = y => lerp(790, 300, y / H); // the diagonal between GPT blue (left) and Claude orange (right)
+    // the two brand gradients, softly split
+    let g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#3E7BF2'); g.addColorStop(0.55, '#1C44B8'); g.addColorStop(1, '#0A1A55'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const oc = document.createElement('canvas'); oc.width = W; oc.height = H; const o = oc.getContext('2d');
+    g = o.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#F28B52'); g.addColorStop(0.5, '#C9542A'); g.addColorStop(1, '#5E1E0E'); o.fillStyle = g;
+    o.beginPath(); o.moveTo(seam(0), 0); o.lineTo(W, 0); o.lineTo(W, H); o.lineTo(seam(H), H); o.closePath(); o.fill();
+    ctx.save(); ctx.filter = 'blur(46px)'; ctx.drawImage(oc, 0, 0); ctx.restore();
+    // soft light leaks, as on the reference covers
+    const glow = (x, y, r, col) => { const q = ctx.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, col); q.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = q; ctx.fillRect(0, 0, W, H); };
+    ctx.save(); ctx.globalCompositeOperation = 'screen';
+    glow(540, 90, 620, 'rgba(255,255,255,0.42)'); glow(170, 330, 520, 'rgba(120,180,255,0.45)'); glow(930, 300, 520, 'rgba(255,175,120,0.45)');
+    glow(250, 1050, 460, 'rgba(110,193,255,0.22)'); glow(840, 1080, 460, 'rgba(255,140,90,0.22)');
+    ctx.restore();
+    // a light streak along the seam
+    ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.filter = 'blur(18px)'; ctx.strokeStyle = 'rgba(255,240,220,0.35)'; ctx.lineWidth = 26; ctx.beginPath(); ctx.moveTo(seam(0), 0); ctx.lineTo(seam(H), H); ctx.stroke(); ctx.restore();
+    // grain and a darker foot (where YouTube writes the views)
+    if (textureCv) { ctx.save(); ctx.globalAlpha = 0.7; ctx.drawImage(textureCv, 0, 0, W, H); ctx.restore(); }
+    g = ctx.createLinearGradient(0, 1250, 0, H); g.addColorStop(0, 'rgba(5,8,20,0)'); g.addColorStop(1, 'rgba(5,8,20,0.55)'); ctx.fillStyle = g; ctx.fillRect(0, 1250, W, H - 1250);
+    const shade = (on) => { if (on) { ctx.shadowColor = 'rgba(10,8,20,0.45)'; ctx.shadowBlur = 28; ctx.shadowOffsetY = 8; } else { ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; } };
+    const title = (text, x, y, font, col, maxW) => { ctx.save(); ctx.font = font; let w = ctx.measureText(text).width, k = maxW && w > maxW ? maxW / w : 1;
+      ctx.translate(x, y); ctx.scale(k, k); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; shade(true); ctx.fillStyle = col; ctx.fillText(text, 0, 0); ctx.restore(); };
+    // our logo slot (theirs holds the company logo): the two team pencils crossed like swords, as in the intro
+    ctx.save(); shade(true); brandPencil(ctx, 640, 66, Math.PI - 0.6, 230, 3.1, BRAND.gpt); brandPencil(ctx, 440, 66, 0.6, 230, 3.1, BRAND.claude); ctx.restore();
+    star(ctx, 540, 135, 17, C.yellow);
+    // the names: Claude Fable 5.2 vs GPT-6.2 Astra
+    title('Claude Fable 5.2', 540, 345, `700 136px ${SER}`, '#FFF3E8', 1000);
+    ctx.save(); ctx.translate(540, 452); ctx.rotate(-0.06); ctx.font = `800 96px ${FH}`; ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.lineWidth = 12; ctx.strokeStyle = 'rgba(12,10,20,0.85)'; ctx.strokeText('vs', 0, 0); ctx.fillStyle = C.yellow; ctx.fillText('vs', 0, 0); ctx.restore();
+    title('GPT-6.2 Astra', 540, 600, `900 140px ${SAN}`, '#FFFFFF', 1000);
+    // the characters: Astra cheering with a wink, Fable buried to the neck in his bill
+    const FLOOR = 1450, s = 3.3;
+    for (const [cx, r] of [[270, 230], [810, 290]]) { ctx.save(); ctx.fillStyle = 'rgba(5,8,20,0.35)'; ctx.filter = 'blur(10px)'; ctx.beginPath(); ctx.ellipse(cx, FLOOR + 6, r, 22, 0, 0, 7); ctx.fill(); ctx.restore(); }
+    const pa = K.sample('cheer', 0.9); lockFacing(pa, 8, 1); straightenHead(pa, 0.8); K.lookAt(pa, [pa.p[0] + 20, 155, 520], 0.9); steadyLook(pa); pitchHead(pa, 0.5);
+    const Va = {x: 270 - pa.p[0] * s, y: FLOOR, s, yaw: 0};
+    K.draw(ctx, pa, Va, Object.assign({}, ASTRA, {face: 'wink', shadow: false}), 3, null);
+    const tf = T.d26 + 0.45, pf = pose('f', 'B', tf, K.newPose()), Vf = {x: 810 - pf.p[0] * s, y: FLOOR, s, yaw: 0};
+    K.draw(ctx, pf, Vf, Object.assign({}, FABLE, {face: 'cry', time: tf, shadow: false}), 5, null);
+    const hc = headCircle(pf), top = FLOOR - (hc.c[1] - 19) * s, half = 235, pts = [];
+    for (let k = 0; k <= 28; k++) { const u = k / 28, x = 810 - half + 2 * half * u, hh = (FLOOR - top) * Math.pow(Math.sin(Math.PI * clamp(u * 1.06 - 0.03)), 0.55) + Math.sin(k * 2.7) * 3; pts.push([x, FLOOR - Math.max(0, hh)]); }
+    ctx.save(); ctx.lineJoin = 'round'; ctx.fillStyle = C.paper; ctx.strokeStyle = C.bg; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(810 - half, FLOOR); pts.forEach(q => ctx.lineTo(q[0], q[1])); ctx.lineTo(810 + half, FLOOR); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.save(); ctx.clip(); ctx.strokeStyle = C.paperLine; ctx.lineWidth = 3.5;
+    for (let k = 0; k < 24; k++) { const x = 810 - half + 34 + rnd(k, 1) * (2 * half - 68), y = FLOOR - 16 - rnd(k, 2) * (FLOOR - top) * 0.85; ctx.beginPath(); ctx.moveTo(x - 20, y); ctx.quadraticCurveTo(x, y - 10, x + 20, y); ctx.stroke(); }
+    ctx.restore(); ctx.restore();
+    [[-215, -30, -0.6], [215, -60, 0.5], [-150, -330, -0.3], [175, -360, 0.35], [265, -215, 0.9]].forEach(([dx, dy, a]) => { const x = 810 + dx, y = top + 100 + dy;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.fillStyle = C.paper; ctx.strokeStyle = C.bg; ctx.lineWidth = 4.5; ctx.fillRect(-30, -21, 60, 42); ctx.strokeRect(-30, -21, 60, 42);
+      ctx.strokeStyle = C.paperLine; ctx.lineWidth = 3; ctx.beginPath(); for (let k = 0; k < 3; k++) { ctx.moveTo(-20, -10 + k * 10); ctx.lineTo(20, -10 + k * 10); } ctx.stroke(); ctx.restore(); });
+    // the receipts as stickers: $4 held up between Astra's hands, $26 stamped on Fable's pile
+    const ha = headCircle(pa), mx = Va.x + ha.c[0] * s, my = FLOOR - (ha.c[1] + ha.r + 12) * s; // above her head, between her raised hands
+    const sticker = (t, x, y, size, col, rot) => { ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.font = `900 ${size}px ${SAN}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      shade(true); ctx.lineWidth = size * 0.16; ctx.strokeStyle = '#0B0C0F'; ctx.strokeText(t, 0, 0); shade(false); ctx.fillStyle = col; ctx.fillText(t, 0, 0); ctx.restore(); };
+    sticker('$4', mx, my - 62, 150, C.mint, -0.06);
+    sticker('$26', 810, FLOOR - 150, 170, C.red, -0.08);
+    // the kicker, handwritten, with a scribbled underline
+    ctx.save(); ctx.translate(540, 1585); ctx.rotate(-0.025); ctx.font = `700 84px ${FH}`; ctx.textAlign = 'center'; ctx.lineJoin = 'round'; const kw = ctx.measureText('same price, 6× the bill').width;
+    shade(true); ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(12,10,20,0.75)'; ctx.strokeText('same price, 6× the bill', 0, 0); shade(false); ctx.fillStyle = C.yellow; ctx.fillText('same price, 6× the bill', 0, 0);
+    ctx.strokeStyle = C.yellow; ctx.lineCap = 'round'; ctx.lineWidth = 7; ctx.beginPath(); for (let k = 0; k <= 24; k++) { const x = -kw / 2 + 10 + (kw - 20) * k / 24, y = 34 + Math.sin(k * 0.8) * 3 + k * 0.4; k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke();
+    ctx.restore();
+  }
+
+  G.FableVsAstra = {init, frame, thumbnail, get duration() { return DUR; }, events, W, H,
     debug: {get T() { return T; }, get TR() { return TR; }, get HIT() { return HIT; }, get LEAN() { return LEAN; }, pose, camera, view, MARK, DESK, REG,
       headCircle: (p, V) => { const h = headCircle(p), q = PT(V, h.c[0], h.c[1], h.c[2]); return {x: q[0], y: q[1], r: h.r * V.s}; },
       sheets: () => sheets, caps: () => CAPS, pieces: () => PIECES, bonks: () => BONKS,

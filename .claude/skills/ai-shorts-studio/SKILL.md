@@ -133,6 +133,12 @@ Read on demand, not up front:
     --vo vo.mp3` (the effects duck under the voice; loudness -14 LUFS). For the upload master add
     `--scale 1.3333333333 --fps 60 --crf 14 --workers 4` (1440×2560, 60 fps, x264 high profile).
   - Character sheet: `node bin/cast_sheet.cjs short.js out.png --cast cast.json`.
+  - Cover (thumbnail): the short's module exports `thumbnail(ctx)` (1080×1920 design space);
+    `node bin/thumbnail.cjs <dir> <out_prefix> --global G --data words.json --width 1080` writes PNG and JPG
+    (`--width 2160` for a sharper copy, still under YouTube's 2 MB). The user's reference covers (the
+    channel they study) are a glowing brand-colour gradient, a small logo, the model name huge and
+    centred, and a handwritten yellow kicker with a scribbled underline. Ours keep that formula, use our
+    crossed team pencils in the logo slot (never company logos), and add the two characters acting the joke.
   - The user rewrites lines while recording: always run `align.py`, copy what was heard into
     `script.json`, and re-align before timing anything.
 - **Story Shorts** (`stories/README.md`): wordless stickman stories with the same cast.
