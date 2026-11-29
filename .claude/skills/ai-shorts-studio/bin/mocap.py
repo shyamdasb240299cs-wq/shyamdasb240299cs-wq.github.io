@@ -151,18 +151,23 @@ def resample(x, src_fps, dst_fps):
 
 
 def retarget(src, rots, ft):
-    """Joint directions from the recording, bone lengths from the canonical stickman."""
+    """Joint directions from the recording, bone lengths from the canonical stickman. The legs are
+    placed by position instead: each ankle sits where the recording had it relative to its own hip
+    (scaled), so a foot that touched the floor still touches it. Recorded skeletons often have
+    uneven legs (CMU 80_14: right thigh 10% longer), so the scale comes from the longer leg and
+    either leg can reach."""
     F = next(iter(src.values())).shape[0]
     raw = np.stack([src[s] for _, _, s in JOINTS], 1)  # F,J,3 (source units)
-    # source scale: leg length (hip -> knee -> ankle) against the canonical leg
-    leg = np.median(np.linalg.norm(raw[:, IDX['lKnee']] - raw[:, IDX['lHip']], axis=1) +
-                    np.linalg.norm(raw[:, IDX['lAnkle']] - raw[:, IDX['lKnee']], axis=1))
-    k = (BONE['lKnee'] + BONE['lAnkle']) / leg
+    leglen = lambda s: np.median(np.linalg.norm(raw[:, IDX[s + 'Knee']] - raw[:, IDX[s + 'Hip']], axis=1) +
+                                 np.linalg.norm(raw[:, IDX[s + 'Ankle']] - raw[:, IDX[s + 'Knee']], axis=1))
+    k = (BONE['lKnee'] + BONE['lAnkle']) / max(leglen('l'), leglen('r'))
     out = np.zeros_like(raw)
     out[:, 0] = raw[:, 0] * k
     for j in range(1, len(JOINTS)):
         p = PARENT[j]; d = raw[:, j] - raw[:, p]; n = np.linalg.norm(d, axis=1, keepdims=True)
         out[:, j] = out[:, p] + d / np.maximum(n, 1e-6) * BONE[NAMES[j]]
+    for s in 'lr':
+        leg_ik(out, s, out[:, IDX[s + 'Hip']] + (raw[:, IDX[s + 'Ankle']] - raw[:, IDX[s + 'Hip']]) * k)
     hf = np.einsum('fij,j->fi', rots['Head'], np.array([0, 0, 1.0]))
     return out, hf, k
 
@@ -272,6 +277,7 @@ def build(manifest, trackdir, out):
             P, hf, travel = make_loop(P, hf, b - a, m)
         if mv.get('inPlace'):
             P = in_place(P)
+        plant = plant_feet(P, bool(mv.get('loop')), travel) if mv.get('plant', True) else {}
         ew = [float(np.linalg.norm(np.diff(P[:, IDX[h + 'Wrist']], axis=0), axis=1).sum()) for h in 'lr']
         hand = 'l' if ew[0] > ew[1] * 1.25 else 'r' if ew[1] > ew[0] * 1.25 else 'both'
         dur = len(P) / FPS if mv.get('loop') else (len(P) - 1) / FPS
@@ -285,10 +291,135 @@ def build(manifest, trackdir, out):
             'tags': mv.get('tags', {}), 'hand': hand, 'speed': round(speed, 1),
             'P': base64.b64encode(Q.tobytes()).decode(), 'hf': base64.b64encode(H.tobytes()).decode(),
         }
-        print(f"{mv['name']:<12} {mv['clip']:<7} {dur:5.2f}s  loop={'y' if mv.get('loop') else 'n'}  hand={hand:<4}  speed={speed:5.1f} cm/s")
+        pl = '  '.join(f"{s_}:{plant[s_][0]}f slide {plant[s_][1]:.1f}" for s_ in plant) or '-'
+        print(f"{mv['name']:<12} {mv['clip']:<7} {dur:5.2f}s  loop={'y' if mv.get('loop') else 'n'}  hand={hand:<4}  speed={speed:5.1f} cm/s  contact {pl}")
     js = json.dumps(lib, separators=(',', ':'))
     open(out, 'w').write(js)
     print(f'{out}: {len(lib["moves"])} moves, {len(js) / 1024:.0f} KB')
+
+
+HW = 1.65  # half the stickman's line width (cm): a planted sole's stroke rests its edge on the floor
+# The drawn sole hangs off the foot line ankle -> toe tip (pitch 12.24 deg when flat), so a flat foot
+# (ankle 7.2 cm up, toe joint and toe tip 3 cm up) draws a flat sole whose edge touches the floor.
+# Keep in step with soleOf() in engine/stickman.js.
+CP, SP = 0.9773, 0.2120
+
+
+def sole_low(P, s):
+    """Per frame: the lowest drawn edge of one foot's sole, and the sole's centre."""
+    A, T, E = (P[:, IDX[s + j]] for j in ('Ankle', 'Toe', 'ToeTip'))
+    unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-6)
+    fd = unit(E - A); dn = np.array([0, -1.0, 0]); n = dn - fd * (fd @ dn)[:, None]
+    n = np.where(np.linalg.norm(n, axis=1, keepdims=True) > 1e-3, unit(n), unit(-fd + 1e-3))
+    heel = A + n * ((7.2 + 3 * SP - HW) / CP) - fd * 3; ball = T + n * ((3.0 - HW) / CP); tip = E + n * ((3.0 - HW - 0.5 * SP) / CP) + fd * 0.5
+    return np.minimum.reduce([heel[:, 1], ball[:, 1], tip[:, 1]]) - HW, (heel + ball) / 2
+
+
+def leg_ik(P, s, target):
+    """Two-bone IK, all frames: the ankle goes to target, the hip stays, the knee keeps its side;
+    the toes travel with the ankle."""
+    jH, jK, jA = IDX[s + 'Hip'], IDX[s + 'Knee'], IDX[s + 'Ankle']
+    L1, L2 = BONE[s + 'Knee'], BONE[s + 'Ankle']
+    Hp = P[:, jH]; d = target - Hp; D = np.linalg.norm(d, axis=1, keepdims=True); u = d / np.maximum(D, 1e-6)
+    D = np.minimum(D, (L1 + L2) * 0.999)
+    pv = P[:, jK] - Hp; pv = pv - u * np.sum(pv * u, axis=1, keepdims=True)
+    pl = np.linalg.norm(pv, axis=1, keepdims=True); pv = np.where(pl > 1e-3, pv / np.maximum(pl, 1e-6), np.array([0, 0, 1.0]))
+    a = (L1 * L1 - L2 * L2 + D * D) / (2 * D); h = np.sqrt(np.maximum(0, L1 * L1 - a * a))
+    P[:, jK] = Hp + u * a + pv * h
+    delta = Hp + u * D - P[:, jA]
+    for j in (jA, IDX[s + 'Toe'], IDX[s + 'ToeTip']):
+        P[:, j] += delta
+
+
+def _segments(c, loop):
+    """Runs of True in c, in time order; for a loop a run may wrap past the end."""
+    F = len(c)
+    if c.all():
+        return [np.arange(F)]
+    order = (np.arange(F) + int(np.argmin(c))) % F if loop else np.arange(F)
+    segs, cur = [], []
+    for i in order:
+        if c[i]:
+            cur.append(i)
+        elif cur:
+            segs.append(np.array(cur)); cur = []
+    if cur:
+        segs.append(np.array(cur))
+    return segs
+
+
+def plant_feet(P, loop, travel=(0.0, 0.0)):
+    """Foot contact cleanup, the way game engines plant feet. Recorded feet are unreliable (in some
+    CMU clips the toes point up), but ankles are good. A foot is in contact while its ankle is low and
+    nearly still. In contact it becomes a canonical flat foot on the floor, pinned where it landed; where
+    the leg can't reach, the heel rises and the foot rolls onto its toes. Contact fades in and out over a
+    few frames and the leg follows by IK. Returns per-foot (contact frames, slide removed in cm)."""
+    F = len(P); T = np.array([travel[0], 0, travel[1]])
+    circ = lambda x, sg: smooth(np.concatenate([x[-F:], x, x[:F]]), sg)[F:2 * F] if loop else smooth(x, sg)
+
+    def speed(x):
+        ext = np.concatenate([x[-1:] - T, x, x[:1] + T]) if loop else np.concatenate([2 * x[:1] - x[1:2], x, 2 * x[-1:] - x[-2:-1]])
+        return np.hypot(*(ext[2:] - ext[:-2])[:, [0, 2]].T) * FPS / 2
+
+    con, ref = {}, {}
+    for s in 'lr':
+        A_, T_ = P[:, IDX[s + 'Ankle']], P[:, IDX[s + 'Toe']]
+        # where the sole is: from the ball of the foot, or from the ankle when the recorded toes point up
+        lvl = np.where(T_[:, 1] < A_[:, 1] - 1.0, T_[:, 1] - 3.0, A_[:, 1] - 7.2)
+        cand = (np.minimum(speed(A_), speed(T_)) < 30) & (lvl < 22)
+        con[s] = np.zeros(F, bool)
+        if cand.sum() >= 2:
+            ref[s] = np.percentile(lvl[cand], 10); con[s] = cand & (lvl < ref[s] + 3.0)
+    if ref:  # the higher standing foot defines the floor: the other knee bends a little (always reachable)
+        P[:, :, 1] -= max(ref.values())
+    report = {}
+    for s in 'lr':
+        jA, jT, jE, jH = (IDX[s + j] for j in ('Ankle', 'Toe', 'ToeTip', 'Hip'))
+        A, Tt, E = P[:, jA].copy(), P[:, jT].copy(), P[:, jE].copy()
+        w = np.clip(circ(con[s].astype(float), 1.2), 0, 1); w = w * w * (3 - 2 * w)
+        if w.max() < 0.01:
+            continue
+        # where each contact pins the ball of the foot (frames just outside hold the pin while it fades)
+        pin = Tt[:, [0, 2]].copy(); slide = 0.0
+        for seg in _segments(con[s], loop):
+            wraps = np.zeros(len(seg)) if not loop else np.concatenate([[0], np.cumsum(np.diff(seg) < 0)])
+            un = Tt[seg][:, [0, 2]] + wraps[:, None] * T[[0, 2]]
+            if np.ptp(un, 0).max() > 14:  # a shuffle or pivot, not a plant: leave its path alone
+                continue
+            anchor = un.mean(0); slide = max(slide, float(np.ptp(un, 0).max()))
+            pin[seg] = anchor - wraps[:, None] * T[[0, 2]]
+            for side, k0 in ((-1, seg[0]), (1, seg[-1])):
+                for k in range(1, 5):
+                    f = k0 + side * k
+                    if loop:
+                        f %= F
+                    elif not 0 <= f < F:
+                        break
+                    if con[s][f]:
+                        break
+                    pin[f] = pin[k0] + (T[[0, 2]] * (-1 if f < k0 and side > 0 else 1 if f > k0 and side < 0 else 0) if loop else 0)
+        # the planted foot: ball and toes on the floor along the recorded heading; the heel as recorded
+        # (flat at most: toes never point up in contact), raised further if the leg can't reach
+        dxz = E[:, [0, 2]] - A[:, [0, 2]]; nrm = np.linalg.norm(dxz, axis=1, keepdims=True)
+        fwd = np.where(nrm > 2, dxz / np.maximum(nrm, 1e-6), np.array([0, 1.0]))
+        f3 = np.stack([fwd[:, 0], np.zeros(F), fwd[:, 1]], 1)
+        pt = np.stack([pin[:, 0], np.full(F, 3.0), pin[:, 1]], 1); pe = pt + f3 * 6.0
+        th = np.clip(np.arcsin(np.clip((A[:, 1] - Tt[:, 1]) / 14, -1, 1)), math.radians(17.46), math.radians(70))
+        heel = lambda th_: pt - f3 * (14 * np.cos(th_))[:, None] + np.stack([np.zeros(F), 14 * np.sin(th_), np.zeros(F)], 1)
+        pa = heel(th); Lmax = (BONE[s + 'Knee'] + BONE[s + 'Ankle']) * 0.995; Hp = P[:, jH]
+        for _ in range(40):
+            far = np.linalg.norm(pa - Hp, axis=1) > Lmax
+            if not far.any():
+                break
+            th = np.where(far, np.minimum(th + math.radians(1.6), math.radians(82)), th); pa = heel(th)
+        P[:, jA] = A + (pa - A) * w[:, None]; P[:, jT] = Tt + (pt - Tt) * w[:, None]; P[:, jE] = E + (pe - E) * w[:, None]
+        leg_ik(P, s, P[:, jA].copy())
+        report[s] = (int(con[s].sum()), slide)
+    for s in 'lr':  # nothing below the floor between contacts either
+        lift = np.maximum(0, -sole_low(P, s)[0])
+        if lift.max() > 0.05:
+            leg_ik(P, s, P[:, IDX[s + 'Ankle']] + lift[:, None] * np.array([0, 1.0, 0]))
+    return report
 
 
 def make_loop(P, hf, nloop, m):

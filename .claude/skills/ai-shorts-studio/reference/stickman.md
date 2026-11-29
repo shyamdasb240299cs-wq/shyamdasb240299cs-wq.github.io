@@ -91,6 +91,31 @@ solids, and these rules keep him out of them:
 - Shoot box handling near profile (yaw 70–80). Rest the box in front of the shins. Anchor it to
   the hands at the grab, keep the same offset while it is held, and run `clearBox` on every frame.
 
+## Floor contact (feet planted, never floating or sliding)
+
+- **Import** (`mocap.py retarget`) places each ankle where the recording had it relative to its own
+  hip. The scale comes from the longer recorded leg. Recorded skeletons often have uneven legs
+  (in CMU 80_14 the right thigh is 10% longer), which used to leave one foot floating 3–7 cm.
+- **Build** (`plant_feet`) handles each foot separately:
+  - A foot is in contact while its ankle or ball is low and nearly still. The recorded toes are
+    not trusted: in some clips they point up.
+  - In contact, the foot becomes a canonical foot with the ball and toes on the floor, pinned
+    where it landed (no skating). It keeps the recorded heel lift; if the leg can't reach, the
+    heel rises further onto the toes.
+  - Contact fades in and out over a few frames. The legs follow by two-bone IK.
+  - The higher standing foot defines the floor, so the other knee bends a little rather than
+    the body sinking.
+  - Result: in every move the lowest sole sits within ±0.05 cm of y = 0, and no foot goes below
+    the floor.
+- **Drawing:** `soleOf(pose, side)` gives the drawn heel, ball and tip; the leg line runs down to
+  the heel. Python's `sole_low` uses the same model. Each foot casts a small contact shadow that
+  fades as the foot lifts.
+- **Runtime:** `groundFeet` (inside `sample`) lifts anything below the floor. After blending,
+  turning or speed-changing moves, call `footLock(f, t, pose)` with the pose function so planted
+  feet stay where they landed.
+- Check the feet with a close-up grid before rendering. Feet on the floor line are the
+  acceptance test.
+
 ## Rules for using the cast in a Short
 - Always draw Kai with this module; don't hand-animate limbs.
 - Pick the move that matches the beat. Cross-fade with `track`.

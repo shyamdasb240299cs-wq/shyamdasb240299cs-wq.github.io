@@ -450,11 +450,13 @@
       items.push({id: sd + 'Arm', ord: sd === 'l' ? 4 : 5, z: za, pts: spline([shRoot, P[sd + 'Elbow'], L2(P[sd + 'Wrist'], hand, 0.5)], st.tau), w: W, line: true, limb: true});
       items.push({id: sd + 'Hand', ord: sd === 'l' ? 10 : 11, z: za + 0.01, dot: hand, r: W * 0.86, limb: true, side: sd});
       const zl = (P[sd + 'Knee'][2] + P[sd + 'Ankle'][2]) / 2;
-      items.push({id: sd + 'Leg', ord: sd === 'l' ? 6 : 7, z: zl, pts: spline([L2(pelvis, P[sd + 'Hip'], st.hip), P[sd + 'Knee'], P[sd + 'Ankle']], st.tau), w: W * 1.04, line: true, limb: true});
-      if (st.feet) {
-        const heel = L2(P[sd + 'Ankle'], P[sd + 'Toe'], -0.18);
-        items.push({id: sd + 'Foot', ord: sd === 'l' ? 8 : 9, z: zl + 0.01, pts: spline([L2(P[sd + 'Ankle'], heel, 0.6), P[sd + 'Toe'], L2(P[sd + 'Toe'], P[sd + 'ToeTip'], 0.8)], 0.5, 6), w: W * 1.02, line: true, limb: true});
-      }
+      // the sole: below the ankle along the shin, so a planted foot's line sits on the floor
+      const sole = soleOf(pose, sd, st.width);
+      const heel2 = proj(sole.heel), ball2 = proj(sole.ball), tip2 = proj(sole.tip);
+      const jt = (q, k) => [q[0] + jit(seed, 500 + k, amp), q[1] + jit(seed, 600 + k, amp), q[2]];
+      items.push({id: sd + 'Leg', ord: sd === 'l' ? 6 : 7, z: zl, pts: spline([L2(pelvis, P[sd + 'Hip'], st.hip), P[sd + 'Knee'], P[sd + 'Ankle'], jt(heel2, sd === 'l' ? 1 : 2)], st.tau), w: W * 1.04, line: true, limb: true});
+      if (st.feet) items.push({id: sd + 'Foot', ord: sd === 'l' ? 8 : 9, z: zl + 0.01, pts: spline([jt(heel2, sd === 'l' ? 1 : 2), jt(ball2, sd === 'l' ? 3 : 4), jt(tip2, sd === 'l' ? 5 : 6)], 0.5, 6), w: W * 1.02, line: true, limb: true, haloSkip: 0.35});
+      (out.soles || (out.soles = {}))[sd] = sole;
     }
     // the head: circle, then face, then hair (one depth slot so the face stays on the head)
     const a0 = jit(seed, 31, 0.6) - 1.9, circ = [];
@@ -537,6 +539,11 @@
       const k = Math.max(0.35, Math.min(1, 1 - lift / 70)) * (rev ? Math.min(1, (st.reveal - 0.6) / 0.4) : 1);
       ctx.save(); ctx.globalAlpha = 0.3 * k; ctx.fillStyle = st.shadowColor || '#000';
       ctx.beginPath(); ctx.ellipse(fx0, gy0 + W * 0.4, 28 * s * k, 4.5 * s * k, 0, 0, 7); ctx.fill(); ctx.restore();
+      // a small contact shadow under each foot, darker the closer the sole is to the floor
+      const fl = st.floor || 0;
+      for (const sd of 'lr') { const so = soleOf(pose, sd, st.width), h = Math.min(so.heel[1], so.ball[1]) - fl, a = 0.42 * Math.max(0, 1 - h / 14) * (rev ? Math.min(1, (st.reveal - 0.6) / 0.4) : 1);
+        if (a <= 0.01) continue; const c = proj([(so.heel[0] + so.tip[0]) / 2, fl, (so.heel[2] + so.tip[2]) / 2]);
+        ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = st.shadowColor || '#000'; ctx.beginPath(); ctx.ellipse(c[0], c[1] + W * 0.25, 11 * s, 2.2 * s, 0, 0, 7); ctx.fill(); ctx.restore(); }
     }
     if (st.ref) drawRef(ctx, pr, s);
     // ---- motion smears behind fast hands (old-cartoon speed lines)
@@ -579,7 +586,12 @@
       ink = it.far ? (st.farInk || mixHex(st.ink, st.bg, 1 - st.far)) : st.ink;
       ctx.save();
       if (it.line) {
-        const pts = cut(it.pts, por); if (pts.length > 1) { halo(pts, it.w * (it.far ? 0.92 : 1)); stroke(pts, it.w * (it.far ? 0.92 : 1)); }
+        const pts = cut(it.pts, por);
+        if (pts.length > 1) {
+          // a foot's halo starts past the heel, so it never notches the end of its own leg
+          const hp = it.haloSkip ? cut(pts.slice().reverse(), 1 - it.haloSkip).reverse() : pts;
+          if (hp.length > 1) halo(hp, it.w * (it.far ? 0.92 : 1)); stroke(pts, it.w * (it.far ? 0.92 : 1));
+        }
         if (por < 1 && rev) out.pen = pts[pts.length - 1];
       } else if (it.dot) {
         const h = it.dot, r = it.r * (por < 1 ? por : 1);
@@ -1067,18 +1079,53 @@
     }
     return pose;
   }
+  /* The sole of a foot (figure space): heel under the ankle along the shin, the ball and the tip
+     just under the toe joints, so a planted foot's drawn line rests on the floor. */
+  function soleOf(pose, sd, width = 3.3) {
+    const A = get(pose, I[sd + 'Ankle']), T = get(pose, I[sd + 'Toe']), E = get(pose, I[sd + 'ToeTip']);
+    const fd = norm(sub(E, A)); let n = sub([0, -1, 0], mul(fd, -fd[1])); n = len(n) > 1e-3 ? norm(n) : norm(mul(fd, -1));
+    const hw = width / 2, CP = 0.9773, SP = 0.2120;
+    return {heel: add(add(A, mul(n, (7.2 + 3 * SP - hw) / CP)), mul(fd, -3)), ball: add(T, mul(n, (3.0 - hw) / CP)),
+      tip: add(add(E, mul(n, (3.0 - hw - 0.5 * SP) / CP)), mul(fd, 0.5))};
+  }
+  /* Bend a leg so its ankle lands on target A (hip fixed, knee keeps its side). */
+  function legTo(pose, sd, A) {
+    const jH = I[sd + 'Hip'], jK = I[sd + 'Knee'], jA = I[sd + 'Ankle'], Hp = get(pose, jH), K0 = get(pose, jK), L1 = BONE[jK], L2 = BONE[jA];
+    let d = sub(A, Hp), D = len(d); const u = norm(d); D = Math.min(D, (L1 + L2) * 0.999);
+    let pv = sub(K0, Hp); pv = sub(pv, mul(u, dot(pv, u))); pv = len(pv) > 1e-3 ? norm(pv) : [0, 0, 1];
+    const a = (L1 * L1 - L2 * L2 + D * D) / (2 * D), hh = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+    set(pose, jK, add(add(Hp, mul(u, a)), mul(pv, hh)));
+    const A2 = add(Hp, mul(u, D)), dA = sub(A2, get(pose, jA));
+    for (const j of [jA, I[sd + 'Toe'], I[sd + 'ToeTip']]) set(pose, j, add(get(pose, j), dA));
+    return pose;
+  }
+  /* Planted feet stay put. f(t, out) is the pose function the pose came from. A foot whose sole
+     is on the floor and barely moving is pinned where it landed (looking back in time), and the
+     leg bends to reach it, so blends, turns and speed changes never make feet skate. */
+  const _fl = [newPose(), newPose()];
+  function footLock(f, t, pose, o = {}) {
+    const dt = o.dt || 1 / 24, steps = o.back || 30, tol = o.tol == null ? 2.5 : o.tol, vmax = o.vmax || 24, floor = o.floor || 0;
+    const sole = (p, sd) => { const so = soleOf(p, sd); return [(so.heel[0] + so.ball[0]) / 2, Math.min(so.heel[1], so.ball[1]), (so.heel[2] + so.ball[2]) / 2]; };
+    const planted = (a, b) => a[1] - floor < tol && Math.hypot(a[0] - b[0], a[2] - b[2]) / dt < vmax;
+    for (const sd of 'lr') {
+      let cur = sole(pose, sd), prev = sole(f(t - dt, _fl[0]), sd);
+      if (!planted(cur, prev)) continue;
+      let ref = prev;
+      for (let k = 1; k < steps; k++) {
+        const a = sole(f(t - k * dt, _fl[0]), sd), b = sole(f(t - (k + 1) * dt, _fl[1]), sd);
+        if (!planted(a, b)) break; ref = a;
+      }
+      const dx = ref[0] - cur[0], dz = ref[2] - cur[2], m = Math.hypot(dx, dz);
+      if (m < 0.15 || m > (o.max || 30)) continue;
+      legTo(pose, sd, add(get(pose, I[sd + 'Ankle']), [dx, 0, dz]));
+    }
+    return pose;
+  }
   /* Keep the feet on the floor: lift any foot that dips below it and bend the knee to suit. */
   function groundFeet(pose, floor = 0) {
     for (const sd of 'lr') {
-      const jA = I[sd + 'Ankle'], jT = I[sd + 'Toe'], jE = I[sd + 'ToeTip'], jH = I[sd + 'Hip'], jK = I[sd + 'Knee'];
-      const lift = Math.max(0, floor + 3 - pose.p[jT * 3 + 1], floor + 2 - pose.p[jE * 3 + 1], floor + 6 - pose.p[jA * 3 + 1]);
-      if (lift <= 0.05) continue;
-      for (const j of [jA, jT, jE]) pose.p[j * 3 + 1] += lift;
-      const Hp = get(pose, jH), K0 = get(pose, jK), A = get(pose, jA), L1 = BONE[jK], L2 = BONE[jA];
-      let d = sub(A, Hp), D = len(d); D = Math.min(D, (L1 + L2) * 0.999); const u = norm(d);
-      let pv = sub(K0, Hp); pv = sub(pv, mul(u, dot(pv, u))); pv = len(pv) > 1e-3 ? norm(pv) : [0, 0, 1];
-      const a = (L1 * L1 - L2 * L2 + D * D) / (2 * D), hh = Math.sqrt(Math.max(0, L1 * L1 - a * a));
-      set(pose, jK, add(add(Hp, mul(u, a)), mul(pv, hh)));
+      const so = soleOf(pose, sd), lift = floor + 1.65 - Math.min(so.heel[1], so.ball[1], so.tip[1]);
+      if (lift > 0.05) legTo(pose, sd, add(get(pose, I[sd + 'Ankle']), [0, lift, 0]));
     }
     return pose;
   }
@@ -1108,6 +1155,6 @@
   G.Stickman = {NAMES, I, J, MASK, load, sample, place, xform, mix, track, reach, writeAt, chin, lookAt, marker, project,
     unproject, P3, draw, newPose, copyPose, get, set, rootOf, spline, ribbon, penText, penAt, penInk,
     face, faceMix, faceAt, blinkAt, dynamics, pencil, intro, introPencil, cut, polyLen, EXPR, HAIR,
-    capsules, clearBox, grip, groundFeet, solidHull, inHull, moves: () => MOVES, info: n => MOVES[n],
+    capsules, clearBox, grip, groundFeet, solidHull, inHull, soleOf, legTo, footLock, moves: () => MOVES, info: n => MOVES[n],
     get fps() { return FPS; }, get bone() { return BONE; }};
 })(typeof window !== 'undefined' ? window : globalThis);
