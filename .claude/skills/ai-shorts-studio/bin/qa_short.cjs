@@ -1,0 +1,77 @@
+#!/usr/bin/env node
+// Automated motion and layout QA for a stickman Short that exposes debug.REG / debug.pose (see shorts/fable-vs-astra).
+//   node bin/qa_short.cjs <dir> --global FableVsAstra --file short.js --data words.json [--step 0.1]
+// Checks every step: hands or heads covering labels and props; labels outside the frame; feet below the floor;
+// planted feet sliding. Prints a summary (and writes the groups to --out <file.json> if given).
+const fs = require('fs'), path = require('path');
+const {chromium} = require('playwright');
+const SKILL = path.resolve(__dirname, '..');
+const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
+(async () => {
+  const dir = path.resolve(process.argv[2]), G = arg('--global'), step = +arg('--step', 0.1);
+  const lib = fs.readFileSync(path.join(SKILL, 'motion/library.json'), 'utf8'), pen = fs.readFileSync(path.join(SKILL, 'motion/pen-readability.json'), 'utf8');
+  const data = fs.readFileSync(path.resolve(arg('--data')), 'utf8');
+  const fontDir = path.join(SKILL, 'engine/fonts'), fontCss = fs.readFileSync(path.join(fontDir, 'fonts.css'), 'utf8').replace(/url\('([^']+)'\)/g, (m, f) => `url('file://${path.join(fontDir, f)}')`);
+  const host = `<!doctype html><html><head><style>${fontCss}</style></head><body><canvas id=c width=1080 height=1920></canvas>
+<script>${fs.readFileSync(path.join(SKILL, 'engine/stickman.js'), 'utf8')}</script><script>${fs.readFileSync(path.join(dir, arg('--file', 'short.js')), 'utf8')}</script>
+<script>const S = window['${G}'];
+window.ready = (document.fonts ? Promise.all(['800 60px "Shantell Hand"', '800 60px "Bricolage Slam"', '600 40px "JetBrains Mono"'].map(f => document.fonts.load(f))).then(() => document.fonts.ready) : Promise.resolve()).then(() => S.init(${lib}, ${pen}, ${data}));
+window.run = (step) => {
+  const K = window.Stickman, D = S.debug, x = document.getElementById('c').getContext('2d'), out = [];
+  const J = n => K.I[n], lastSole = {};
+  for (let t = 0; t < S.duration - 1e-3; t += step) {
+    D.REG.on = true; D.REG.items = []; S.frame(x, t); D.REG.on = false;
+    const V = D.REG.view, sc = D.REG.scene; if (!V) continue;
+    for (const who of ['a', 'f']) {
+      const p = D.pose(who, sc, t, K.newPose()), pr = K.project(p, V), pt = n => [pr[J(n) * 3], pr[J(n) * 3 + 1]];
+      const hands = ['lWrist', 'lFinger', 'rWrist', 'rFinger'].map(n => [n, pt(n)]), h = D.headCircle(p, V);
+      for (const it of D.REG.items) {
+        const m = 4;
+        for (const [n, q] of hands) if (q[0] > it.x0 - m && q[0] < it.x1 + m && q[1] > it.y0 - m && q[1] < it.y1 + m) out.push({t: +t.toFixed(2), sc, who, what: n + ' over ' + it.kind + ' "' + it.label + '"'});
+        const cx = Math.max(it.x0, Math.min(h.x, it.x1)), cy = Math.max(it.y0, Math.min(h.y, it.y1));
+        if (Math.hypot(h.x - cx, h.y - cy) < h.r * 1.25) out.push({t: +t.toFixed(2), sc, who, what: 'head near ' + it.kind + ' "' + it.label + '"'});
+      }
+      if (sc !== 'B') for (const sd of ['l', 'r']) { // feet: on the floor, and still while planted
+        const so = K.soleOf(p, sd), low = Math.min(so.heel[1], so.ball[1], so.tip[1]) - 1.65, key = who + sd;
+        if (low < -0.6) out.push({t: +t.toFixed(2), sc, who, what: sd + ' foot ' + (-low).toFixed(1) + ' cm below the floor'});
+        const prev = lastSole[key];
+        const fs = D.footState ? D.footState(who, sc, t, sd) : null, fp = D.footState ? D.footState(who, sc, t - step, sd) : null;
+        const planted = fs ? fs.pinned && fp && fp.pinned : low < 0.8;
+        if (fs && fs.lift > 0.01 && !(fp && fp.lift > 0.01)) out.push({t: +t.toFixed(2), sc, who, what: sd + ' foot steps (planner)', info: true});
+        if (prev && prev.sc === sc && Math.abs(prev.t - (t - step)) < 1e-6 && planted && low < 0.8 && prev.low < 0.8) {
+          const d = Math.hypot(so.ball[0] - prev.x, so.ball[2] - prev.z) / step;
+          if (d > 6) out.push({t: +t.toFixed(2), sc, who, what: sd + ' planted foot sliding ' + d.toFixed(0) + ' cm/s'});
+        }
+        lastSole[key] = {t, sc, low, x: so.ball[0], z: so.ball[2]};
+      }
+    }
+    // labels and props must not overlap one another (a label inside its own prop is fine: same owner)
+    const its = D.REG.items;
+    for (let i = 0; i < its.length; i++) for (let k = i + 1; k < its.length; k++) {
+      const A = its[i], B = its[k]; if (A.kind === 'prop' && B.kind === 'prop') continue;
+      const ox = Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0), oy = Math.min(A.y1, B.y1) - Math.max(A.y0, B.y0);
+      if (ox > 6 && oy > 6) { const inside = (P, Q) => P.x0 >= Q.x0 - 2 && P.x1 <= Q.x1 + 2 && P.y0 >= Q.y0 - 2 && P.y1 <= Q.y1 + 2;
+        if ((A.kind === 'prop' && inside(B, A)) || (B.kind === 'prop' && inside(A, B))) continue;
+        out.push({t: +t.toFixed(2), sc, who: '-', what: A.kind + ' "' + A.label + '" overlaps ' + B.kind + ' "' + B.label + '"'}); }
+    }
+    const cam = D.camera(t, sc), still = Math.abs(D.camera(t + 0.2, sc).x - cam.x) < 0.5 && Math.abs(D.camera(t - 0.2, sc).x - cam.x) < 0.5 && Math.abs(cam.zoom - 1) < 1e-3;
+    for (const it of D.REG.items) {
+      if (it.y0 < 200 || it.y1 > 1330) out.push({t: +t.toFixed(2), sc, who: '-', what: it.kind + ' "' + it.label + '" in an unsafe band [' + [it.x0, it.y0, it.x1, it.y1].map(v => v.toFixed(0)).join(',') + ']'});
+      else if (still && ((it.x0 < 20 && it.x1 > 20) || (it.x0 < 1060 && it.x1 > 1060))) out.push({t: +t.toFixed(2), sc, who: '-', what: it.kind + ' "' + it.label + '" cut off at the side [' + [it.x0, it.x1].map(v => v.toFixed(0)).join(',') + ']'});
+    }
+  }
+  return out;
+};</script></body></html>`;
+  const tmp = path.join(dir, '.qa_host.html'); fs.writeFileSync(tmp, host);
+  const b = await chromium.launch(); const pg = await b.newPage(); const errs = []; pg.on('pageerror', e => errs.push(e.message));
+  await pg.goto('file://' + tmp); await pg.evaluate(() => window.ready);
+  const out = await pg.evaluate(st => window.run(st), step); await b.close(); fs.rmSync(tmp);
+  if (errs.length) console.log('PAGE ERRORS:\n' + errs.join('\n'));
+  // group consecutive reports of the same problem
+  const steps = out.filter(o => o.info); const issues = out.filter(o => !o.info);
+  console.log(`planner steps: ${steps.length} (${steps.map(o => o.t.toFixed(2) + o.who + o.what[0]).join(' ')})`);
+  const groups = []; for (const o of issues) { const g = groups.find(g => g.what === o.what && g.who === o.who && o.t - g.t1 <= step * 1.5 + 1e-6); if (g) g.t1 = o.t; else groups.push({who: o.who, what: o.what, sc: o.sc, t0: o.t, t1: o.t}); }
+  if (arg('--out')) fs.writeFileSync(path.resolve(arg('--out')), JSON.stringify(groups, null, 1));
+  console.log(groups.length ? groups.map(g => `${g.t0.toFixed(2)}–${g.t1.toFixed(2)} s  [${g.sc}] ${g.who}: ${g.what}`).join('\n') : 'clean');
+  console.log(`${groups.length} issue group(s)`);
+})().catch(e => { console.error(e); process.exit(2); });

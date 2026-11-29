@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Render a stickman story (stories/<name>/story.js) to MP4: 1080×1920, 30 fps, H.264 + AAC.
-//   node bin/render_story.cjs <story_dir> <out.mp4> [--global PencilLove] [--workers 3] [--music bed.mp3 --music-db -20] [--from 0 --to 10] [--preview]
-// The story registers window.<global> = {init(lib, penFont), frame(ctx, t), duration, events}.
-// Sound: the story's events are synthesised by bin/sfx.py; add music with --music.
+//   node bin/render_story.cjs <story_dir> <out.mp4> [--global PencilLove] [--file story.js] [--data words.json] [--vo vo.mp3]
+//        [--workers 3] [--music bed.mp3 --music-db -20] [--from 0 --to 10] [--preview]
+// The story registers window.<global> = {init(lib, penFont, data), frame(ctx, t), duration, events}.
+// Sound: the story's events are synthesised by bin/sfx.py and ducked under the voiceover (--vo);
+// add music with --music. The house fonts (engine/fonts) are loaded before the first frame.
 const fs = require('fs'), path = require('path'), {spawn, spawnSync} = require('child_process');
 const {chromium} = require('playwright');
 const SKILL = path.resolve(__dirname, '..');
@@ -15,22 +17,25 @@ const ffmpeg = (args, feed) => new Promise((res, rej) => { const p = spawn('ffmp
   const G = arg('--global', 'PencilLove'), workers = +arg('--workers', 3), preview = flag('--preview'), fps = 30;
   const tmp = out + '.tmp'; fs.mkdirSync(tmp, {recursive: true});
   const lib = fs.readFileSync(path.join(SKILL, 'motion/library.json'), 'utf8'), pen = fs.readFileSync(path.join(SKILL, 'motion/pen-readability.json'), 'utf8');
-  const host = `<!doctype html><html><body style="margin:0;background:#17191E"><canvas id=c width=1080 height=1920></canvas>
-<script>${fs.readFileSync(path.join(SKILL, 'engine/stickman.js'), 'utf8')}</script><script>${fs.readFileSync(path.join(dir, 'story.js'), 'utf8')}</script>
-<script>const S = window['${G}']; const info = S.init(${lib}, ${pen}); const cv = document.getElementById('c'), x = cv.getContext('2d');
-window.info = {duration: info.duration, events: info.events};
+  const data = arg('--data') ? fs.readFileSync(path.resolve(arg('--data')), 'utf8') : 'null';
+  const fontDir = path.join(SKILL, 'engine/fonts'), fontCss = fs.readFileSync(path.join(fontDir, 'fonts.css'), 'utf8').replace(/url\('([^']+)'\)/g, (m, f) => `url('file://${path.join(fontDir, f)}')`);
+  const host = `<!doctype html><html><head><style>${fontCss}</style></head><body style="margin:0;background:#17191E"><canvas id=c width=1080 height=1920></canvas>
+<script>${fs.readFileSync(path.join(SKILL, 'engine/stickman.js'), 'utf8')}</script><script>${fs.readFileSync(path.join(dir, arg('--file', 'story.js')), 'utf8')}</script>
+<script>const S = window['${G}']; const cv = document.getElementById('c'), x = cv.getContext('2d');
+const fontsReady = document.fonts ? Promise.all(['800 60px "Shantell Hand"', '700 60px "Shantell Hand"', '800 60px "Bricolage Slam"', '700 60px "Caveat"', '600 40px "JetBrains Mono"'].map(f => document.fonts.load(f))).then(() => document.fonts.ready) : Promise.resolve();
+window.ready = fontsReady.then(() => { const info = S.init(${lib}, ${pen}, ${data}); window.info = {duration: info.duration, events: info.events}; return window.info; });
 window.frameAt = (t, type) => { S.frame(x, t); return cv.toDataURL(type, 0.94); };</script></body></html>`;
   const hostFile = path.join(tmp, 'host.html'); fs.writeFileSync(hostFile, host);
   const browser = await chromium.launch(); const t0 = Date.now();
   try {
     const p0 = await browser.newPage(); p0.on('pageerror', e => console.error('page error:', e.message));
-    await p0.goto('file://' + hostFile); const info = await p0.evaluate(() => window.info); await p0.close();
+    await p0.goto('file://' + hostFile); const info = await p0.evaluate(() => window.ready); await p0.close();
     const from = +arg('--from', 0), to = Math.min(+arg('--to', info.duration), info.duration), f0 = Math.floor(from * fps), f1 = Math.floor(to * fps), total = f1 - f0;
     const per = Math.ceil(total / workers), segs = []; let done = 0; const timer = setInterval(() => process.stdout.write(`\rframes ${done}/${total}`), 1000);
     await Promise.all(Array.from({length: workers}, async (_, w) => {
       const a = f0 + w * per, b = Math.min(f1, a + per); if (a >= b) return;
       const seg = path.join(tmp, `seg${w}.mp4`); segs[w] = seg;
-      const page = await browser.newPage(); page.on('pageerror', e => console.error('page error:', e.message)); await page.goto('file://' + hostFile);
+      const page = await browser.newPage(); page.on('pageerror', e => console.error('page error:', e.message)); await page.goto('file://' + hostFile); await page.evaluate(() => window.ready);
       const type = preview ? 'image/jpeg' : 'image/png';
       await ffmpeg(['-f', 'image2pipe', '-framerate', String(fps), '-c:v', preview ? 'mjpeg' : 'png', '-i', '-', ...(preview ? ['-vf', 'scale=540:960'] : []),
         '-c:v', 'libx264', '-preset', preview ? 'veryfast' : 'medium', '-crf', preview ? '24' : '18', '-tune', 'animation', '-pix_fmt', 'yuv420p', '-r', String(fps), seg], async stdin => {
@@ -47,10 +52,15 @@ window.frameAt = (t, type) => { S.frame(x, t); return cv.toDataURL(type, 0.94); 
     const video = path.join(tmp, 'video.mp4'); await ffmpeg(['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', video]);
     const evFile = path.join(tmp, 'events.json'); fs.writeFileSync(evFile, JSON.stringify(info.events.filter(e => e.t >= from && e.t < to).map(e => ({...e, t: e.t - from}))));
     const sfx = path.join(tmp, 'sfx.wav'); const r = spawnSync('python3', ['-I', path.join(SKILL, 'bin', 'sfx.py'), evFile, String(to - from), sfx], {stdio: 'inherit'}); if (r.status) throw new Error('sfx.py failed');
-    const music = arg('--music'), mdb = +arg('--music-db', -20);
-    const inputs = ['-i', sfx]; let fc = '[0:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.9[sx]', mix = '[sx]', n = 1;
-    if (music) { inputs.push('-stream_loop', '-1', '-i', music); fc += `;[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=${Math.pow(10, mdb / 20).toFixed(3)},afade=t=out:st=${Math.max(0, to - from - 2)}:d=2[mu]`; mix += '[mu]'; n++; }
-    fc += `;${mix}amix=inputs=${n}:normalize=0:duration=first,loudnorm=I=-15:TP=-1.5:LRA=11[a]`;
+    const music = arg('--music'), mdb = +arg('--music-db', -20), vo = arg('--vo');
+    const inputs = ['-i', sfx]; let fc, mix, n = 1, k = 1;
+    if (vo) { // the voice leads; effects sit under it and duck while it speaks
+      inputs.push('-ss', String(from), '-t', String(to - from), '-i', path.resolve(vo)); k++;
+      fc = '[0:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.62[sx0];[1:a]aresample=48000,aformat=channel_layouts=stereo,apad,asplit=2[vo][vsc]' +
+        ';[sx0][vsc]sidechaincompress=threshold=0.04:ratio=5:attack=8:release=260[sx]'; mix = '[vo][sx]'; n = 2;
+    } else { fc = '[0:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.9[sx]'; mix = '[sx]'; }
+    if (music) { inputs.push('-stream_loop', '-1', '-i', music); fc += `;[${k}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${Math.pow(10, mdb / 20).toFixed(3)},afade=t=out:st=${Math.max(0, to - from - 2)}:d=2[mu]`; mix += '[mu]'; n++; }
+    fc += `;${mix}amix=inputs=${n}:normalize=0:duration=first,loudnorm=I=${vo ? -14 : -15}:TP=-1.5:LRA=11,aresample=48000[a]`; // loudnorm runs at 192 kHz: back to 48 kHz for players
     const audio = path.join(tmp, 'audio.m4a'); await ffmpeg([...inputs, '-filter_complex', fc, '-map', '[a]', '-t', String(to - from), '-c:a', 'aac', '-b:a', '192k', audio]);
     await ffmpeg(['-i', video, '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'copy', '-shortest', '-movflags', '+faststart', out]);
     fs.rmSync(tmp, {recursive: true, force: true});
