@@ -57,7 +57,17 @@ Loops carry `travel` and `speed` (cm/s): walk 105, happy walk 150, run 356, snea
     smug, wink, nervous, focused (tongue out), sleepy, proud.
   - `faceAt([[t, name, blendSec], ...], t)` returns the face at time t, with automatic blinks.
   - `faceMix(a, b, w)` blends two faces.
-- Hair (`HAIR`): sprout (default, orange accent), spikes, swoop, curl, cowlick, none.
+- Hair (`HAIR`): strands (sprout, spikes, swoop, curl, cowlick, pony, none) and natural hair caps.
+  - Caps are what the user approved for the cast (like the stickman soccer games): a solid shape over
+    the skull, cut along a 3D hairline (above the brows, over the ears, down to the nape), so it is right
+    from every angle. `spiky` (short spiky tufts), `sweep` (side-swept bangs in pointed locks, strand
+    lines flowing from the parting), `crop`, `sidepart` (quiff).
+  - Colour with `hairColor`, `hairShade`, `hairShine`. `hairSquash` (0..1) flattens the hair after a
+    bonk; `hairFlick` swings it.
+  - A cap shows the crown when the head droops, and mocap heads droop. Stand the head up and pitch it
+    with the gaze, and keep looks angled towards the camera (see `straightenHead`, `pitchHead` and
+    `steadyLook` in `shorts/fable-vs-astra/short.js`).
+- Arms start on the torso line (`shoulder: 0`), so the shoulders read as connected.
 - Interaction helpers:
   - `writeAt(pose, 'r', target3D, w, 19, pole)` puts the pencil tip on the target.
   - `reach(pose, side, target3D, {weight, pole})` is two-bone arm IK that keeps the recorded

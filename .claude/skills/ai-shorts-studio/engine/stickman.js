@@ -365,6 +365,25 @@
     curl: [[[8, 62, 0.99], [16, 58, 1.1], [24, 50, 1.12], [20, 43, 1.07], [12, 46, 1.06], [13, 53, 1.08]]],
     pony: [[[165, 56, 0.98], [155, 46, 1.38], [146, 30, 1.74], [140, 8, 1.9], [142, -18, 1.84], [150, -38, 1.66]], [[-24, 80, 0.98], [6, 74, 1.1], [36, 58, 1.08]], [[-8, 84, 0.98], [-34, 72, 1.08], [-56, 52, 1.05]]],
     none: [],
+    // natural hair caps (see drawCap): short spiky hair, and a neat side part with a front quiff
+    spiky: {cap: {front: 50, side: 26, back: -4, thick: 0.13, style: 'spiky'}},
+    sidepart: {cap: {front: 47, side: 24, back: -8, thick: 0.15, style: 'quiff'}},
+    sweep: {cap: {front: 50, side: 25, back: -8, thick: 0.12, style: 'fringe', fringe: {part: -48, end: 80, drop: 21, teeth: 3, depth: 7}}},
+    crop: {cap: {front: 52, side: 28, back: -2, thick: 0.08}},
+    // solid locks (see drawLock): a bold flame crest, and a sleek side-swept quiff
+    flame: {locks: [
+      ...[-66, -44, -22, 0, 22, 44, 66].map((az, i) => ({shape: 'spike', w: 0.5, lag: 0.8 + (i % 3) * 0.18, side: i % 2 ? 0.45 : -0.45,
+        p: [[az, [44, 56, 64, 68, 64, 56, 44][i], 0.86], [az * 1.15, [56, 68, 76, 80, 76, 68, 56][i], 1.28], [az * 1.32, [62, 76, 86, 92, 86, 76, 62][i], [1.62, 1.74, 1.84, 1.92, 1.84, 1.74, 1.62][i]]]})),
+      ...[104, 140, 180, -140, -104].map((az, i) => ({shape: 'spike', w: 0.52, lag: 1.1, side: 0.45, p: [[az, 46, 0.86], [az, 58, 1.24], [az * 1.05, 66, 1.52]]})),
+    ]},
+    quiff: {locks: [
+      {w: 0.62, lag: 0.9, side: 0.5, p: [[-150, 44, 0.86], [-140, 66, 1.16], [-100, 84, 1.28], [-40, 88, 1.3]]},
+      {w: 0.66, lag: 1.0, side: 0.5, p: [[-112, 52, 0.86], [-84, 76, 1.22], [-30, 90, 1.34], [30, 84, 1.38], [64, 66, 1.3]]},
+      {w: 0.7, lag: 1.05, side: 0.5, p: [[-72, 56, 0.86], [-44, 80, 1.28], [6, 92, 1.42], [52, 78, 1.44], [82, 54, 1.28], [92, 34, 1.08]]},
+      {w: 0.68, lag: 1.15, side: 0.5, p: [[-36, 56, 0.86], [-14, 78, 1.32], [28, 82, 1.46], [64, 64, 1.42], [84, 40, 1.22]]},
+      {w: 0.5, lag: 1.25, side: 0.5, p: [[-8, 50, 0.86], [12, 70, 1.3], [44, 70, 1.4], [70, 50, 1.3]]},
+      {w: 0.6, lag: 0.95, side: -0.5, p: [[170, 46, 0.86], [150, 62, 1.18], [120, 66, 1.22]]},
+    ]},
   };
 
   // ------------------------------------------------------------------ secondary motion
@@ -394,7 +413,7 @@
 
   // ------------------------------------------------------------------ the figure
   const DEFAULT_STYLE = {
-    ink: '#F3EFE6', bg: '#17191E', width: 3.3, head: 16, gap: 0.55, far: 0.78, shoulder: 0.45, hip: 0.2,
+    ink: '#F3EFE6', bg: '#17191E', width: 3.3, head: 16, gap: 0.55, far: 0.78, shoulder: 0, hip: 0.2,
     tau: 0.5, face: 'neutral', hands: true, feet: true, dashed: false, accent: '#FF7847', hair: 'sprout',
     hairColor: null, blushColor: '#FF7847', waterColor: '#6EC1FF', shadow: true, boil: 1, swell: 0.16, props: null,
     talk: 0, ref: false, smear: true, reveal: null,
@@ -444,10 +463,10 @@
     const torsoPts = spline([pelvis, P.spine, P.chest, P.neck, [(P.neck[0] + hc[0]) / 2, Math.max(hc[1] + HR * 0.9, (P.neck[1] + hc[1]) / 2), P.neck[2]]], 0.5);
     items.push({id: 'torso', ord: 3, z: (pelvis[2] + P.chest[2]) / 2, pts: torsoPts.slice().reverse(), w: W, line: true});
     for (const sd of ['l', 'r']) {
-      const shRoot = L2(P.neck, P[sd + 'Shoulder'], st.shoulder); shRoot[1] += (P.chest[1] - P.neck[1]) * 0.12;
+      const shRoot = L2(L2(P.neck, P.chest, 0.16), P[sd + 'Shoulder'], st.shoulder);
       const hand = L2(P[sd + 'Wrist'], P[sd + 'Finger'], 0.42);
       const za = (P[sd + 'Elbow'][2] + P[sd + 'Wrist'][2]) / 2;
-      items.push({id: sd + 'Arm', ord: sd === 'l' ? 4 : 5, z: za, pts: spline([shRoot, P[sd + 'Elbow'], L2(P[sd + 'Wrist'], hand, 0.5)], st.tau), w: W, line: true, limb: true});
+      items.push({id: sd + 'Arm', ord: sd === 'l' ? 4 : 5, z: za, pts: spline([shRoot, P[sd + 'Elbow'], L2(P[sd + 'Wrist'], hand, 0.5)], st.tau), w: W, line: true, limb: true, haloSkip: 0.22});
       items.push({id: sd + 'Hand', ord: sd === 'l' ? 10 : 11, z: za + 0.01, dot: hand, r: W * 0.86, limb: true, side: sd});
       const zl = (P[sd + 'Knee'][2] + P[sd + 'Ankle'][2]) / 2;
       // the sole: below the ankle along the shin, so a planted foot's line sits on the floor
@@ -468,12 +487,19 @@
     const hairDef = HAIR[st.hair] || HAIR.none, hairCol = st.hairColor || st.accent;
     const sph = (az, el, r) => { const A = az * Math.PI / 180, E = el * Math.PI / 180;
       return add(c3, mul(add(add(mul(hf, Math.cos(E) * Math.cos(A)), mul(lf, Math.cos(E) * Math.sin(A))), mul(up, Math.sin(E))), r * R3)); };
-    const hair = hairDef.map(strand => {
-      const n = strand.length;
-      const pts3 = strand.map((q, i) => { const u = n > 1 ? i / (n - 1) : 1, w = Math.pow(u, 1.4); const p = sph(q[0], q[1], q[2]); return dyn ? add(p, mul(dyn.hair, w)) : p; });
+    const hsq = Math.max(0, st.hairSquash || 0), hflick = st.hairFlick || 0, isLocks = !!hairDef.locks;
+    const hair = (hairDef.cap ? [] : isLocks ? hairDef.locks : hairDef).map((lk, li) => {
+      const strand = isLocks ? lk.p : lk, n = strand.length, lag = isLocks ? (lk.lag || 1) : 1;
+      const pts3 = strand.map((q, i) => {
+        const u = n > 1 ? i / (n - 1) : 1, w = Math.pow(u, 1.4);
+        // squash flattens the hair onto the head (a bonk); flick swings it round the head
+        const r = 1 + (q[2] - 1) * (1 - 0.68 * hsq * u), el = q[1] - 24 * hsq * u, az = q[0] + hflick * Math.pow(u, 1.2);
+        const p = sph(az, el, r); return dyn ? add(p, mul(dyn.hair, w * lag)) : p;
+      });
       const p2 = pts3.map(proj); const zAvg = p2.reduce((a, q) => a + q[2], 0) / n;
-      return {pts: spline(p2.map(q => [q[0] + jit(seed, 200 + q[0] | 0, amp * 0.5), q[1]]), 0.5, 5), behind: zAvg < hc[2] - HR * 0.15};
+      return {pts: spline(p2.map(q => [q[0] + jit(seed, 200 + q[0] | 0, amp * (isLocks ? 0.25 : 0.5)), q[1]]), 0.5, isLocks ? 7 : 5), behind: zAvg < hc[2] - HR * 0.15, lock: isLocks ? lk : null, z: zAvg, i: li};
     });
+    if (isLocks) hair.sort((a, b) => a.z - b.z);
     items.push({id: 'head', ord: 0, z: hc[2] + 0.001, head: true});
     if (st.dress) {
       const g = n => get(pose, I[n]), pel = lerp3(g('lHip'), g('rHip'), 0.5);
@@ -620,7 +646,7 @@
 
     function drawHead(por) {
       // portions inside the head slot: circle, face, hair
-      const cL = polyLen(circ), fL = HR * 2.2, hL = hair.reduce((a, h) => a + polyLen(h.pts), 0), T = cL + fL + hL;
+      const cL = polyLen(circ), fL = HR * 2.2, hL = hairDef.cap ? HR * 2 : hair.reduce((a, h) => a + polyLen(h.pts), 0), T = cL + fL + hL;
       const done = por >= 1 - 1e-9;
       const pc = done ? 1 : Math.min(1, por * T / cL), pf = done ? 1 : Math.max(0, Math.min(1, (por * T - cL) / fL)), ph = done || !hL ? 1 : Math.max(0, Math.min(1, (por * T - cL - fL) / hL));
       // hair behind the head first
@@ -630,7 +656,7 @@
       if (cp.length > 1) { ctx.fillStyle = ink; if (st.dashed) dashedRibbon(ctx, cp, W * 0.95, seed, [W * 2.2, W * 1.4]); else ribbon(ctx, cp, W * 0.95, seed + 5, {swell: 0.05, wobble: 0.4}); }
       if (pc < 1 && rev) out.pen = cp[cp.length - 1];
       if (st.face && pf > 0) drawFace(pf);
-      drawHair(false, ph);
+      if (hairDef.cap) drawCap(ph); else drawHair(false, ph);
       if (st.bow && ph > 0.5) drawBow();
     }
     function drawBow() {
@@ -651,9 +677,103 @@
         if (h.behind !== behind || u <= 0) continue;
         const pts = cut(h.pts, u); if (pts.length < 2) continue;
         if (st.hair === 'pony' && h === hair[0]) { ponytail(pts); continue; }
+        if (h.lock) { drawLock(pts, h.lock, u); if (u < 1 - 1e-6 && rev) out.pen = pts[pts.length - 1]; continue; }
         taper(pts, W * 0.95);
         if (u < 1 - 1e-6 && rev) out.pen = pts[pts.length - 1];
       }
+      ctx.restore();
+    }
+    /* A hair cap (the natural cartoon kind): a solid shape over the top of the head, cut off along a
+       hairline that wraps round the skull (above the brows at the front, over the ears, down to the
+       nape). The hairline is sampled on the 3D head and projected, so the cap is right from the front,
+       side and back; the outside follows the silhouette a little beyond the head, for volume. Style
+       details (short spikes, a front quiff) sit on that outside and lean with the head. */
+    function capEl(cap, az) { const c = Math.cos(az * Math.PI / 180); let el = cap.side + (cap.front - cap.side) * Math.pow(Math.max(0, c), 0.9) - (cap.side - cap.back) * Math.pow(Math.max(0, -c), 0.9);
+      // side-swept bangs: from the parting the hairline sweeps down across the forehead in a few pointed locks
+      const fr = cap.fringe; if (fr) { const a = az > 180 ? az - 360 : az, u = (a - fr.part) / (fr.end - fr.part);
+        if (u > 0 && u < 1) { const k = u * fr.teeth, f = k - Math.floor(k); el -= fr.drop * Math.pow(u, 1.2) * Math.sqrt(1 - u) / 0.357 + fr.depth * (1 - Math.abs(2 * f - 1)) * Math.sin(Math.PI * u); } }
+      return el; }
+    function drawCap(ph) {
+      const cap = hairDef.cap; if (ph <= 0) return;
+      const N = 144, dirOf = (az, el) => { const A = az * Math.PI / 180, E = el * Math.PI / 180; return add(add(mul(hf, Math.cos(E) * Math.cos(A)), mul(lf, Math.cos(E) * Math.sin(A))), mul(up, Math.sin(E))); };
+      const thick = (cap.thick || 0.12) * (1 - 0.3 * hsq), Ro = HR * (1 + thick), S = [], Vis = [];
+      for (let k = 0; k < N; k++) { const az = k / N * 360, d = dirOf(az, capEl(cap, az)); Vis.push(dot(d, camDir) > 0); const q = proj(add(c3, mul(d, R3))); S.push([q[0], q[1]]); }
+      const crown = proj(add(c3, mul(up, R3))), th = Math.atan2(crown[1] - hc[1], crown[0] - hc[0]);
+      const faceS = proj(add(c3, mul(hf, R3))), fx = (faceS[0] - hc[0]) / HR; // -1..1: where the face points across the screen
+      let poly, edge, a0, span;
+      if (Vis.every(Boolean)) { poly = S.slice(); edge = S.concat([S[0]]); }
+      else if (Vis.some(Boolean)) {
+        let best = null; // the longest run of visible hairline
+        for (let k = 0; k < N; k++) { if (!Vis[k] || Vis[(k - 1 + N) % N]) continue; const run = []; for (let j = 0; j < N && Vis[(k + j) % N]; j++) run.push(S[(k + j) % N]); if (!best || run.length > best.length) best = run; }
+        edge = best; const e0 = best[best.length - 1], e1 = best[0];
+        a0 = Math.atan2(e0[1] - hc[1], e0[0] - hc[0]); const a1 = Math.atan2(e1[1] - hc[1], e1[0] - hc[0]), TAU = Math.PI * 2, m = a => ((a % TAU) + TAU) % TAU;
+        span = m(th - a0) < m(a1 - a0) ? m(a1 - a0) : -m(a0 - a1);
+        poly = best.slice(); for (let k = 0; k <= 48; k++) { const a = a0 + span * k / 48; poly.push([hc[0] + Math.cos(a) * Ro, hc[1] + Math.sin(a) * Ro]); }
+      } else return;
+      // style details on the outside of the hair
+      const extra = [], dx = dyn ? proj(add(c3, dyn.hair))[0] - proj(c3)[0] : 0, dy = dyn ? proj(add(c3, dyn.hair))[1] - proj(c3)[1] : 0;
+      const lean = -Math.sign(fx || 0.0001) * Math.min(1, Math.abs(fx) * 1.6) * 0.42 + (st.hairFlick || 0) * 0.012;
+      const flat = 1 - 0.75 * hsq;
+      if (cap.style === 'spiky') {
+        const offs = [-0.95, -0.5, -0.05, 0.42, 0.86], lens = [0.2, 0.3, 0.36, 0.3, 0.22];
+        offs.forEach((o, i) => { const a = th + o - lean * 0.35, w = 0.2, L = Ro * (1 + lens[i] * flat), k = 0.5 + 0.5 * (i % 2);
+          const b0 = [hc[0] + Math.cos(a - w) * Ro * 0.9, hc[1] + Math.sin(a - w) * Ro * 0.9], b1 = [hc[0] + Math.cos(a + w) * Ro * 0.9, hc[1] + Math.sin(a + w) * Ro * 0.9];
+          const ta = a + lean * 0.9; extra.push([b0, [hc[0] + Math.cos(ta) * L + dx * k, hc[1] + Math.sin(ta) * L + dy * k], b1]); });
+      } else if (cap.style === 'quiff') {
+        // a soft quiff rising off the top, swept back from the face (never a brim)
+        const a = th + (fx >= 0 ? 1 : -1) * Math.min(0.42, 0.12 + Math.abs(fx) * 0.3) + (st.hairFlick || 0) * 0.01, r = Ro * 0.27 * (1 - 0.45 * hsq);
+        const c = [hc[0] + Math.cos(a) * Ro * 0.98 + dx * 0.8, hc[1] + Math.sin(a) * Ro * 0.98 + dy * 0.8], rot = a + Math.PI / 2;
+        const blob = []; for (let k = 0; k <= 24; k++) { const b = k / 24 * Math.PI * 2, ex = Math.cos(b) * r * 1.25, ey = Math.sin(b) * r * 0.7; blob.push([c[0] + ex * Math.cos(rot) - ey * Math.sin(rot), c[1] + ex * Math.sin(rot) + ey * Math.cos(rot)]); } extra.push(blob);
+      } else if (cap.style === 'fringe') {
+        const back = fx >= 0 ? -1 : 1; // the side of the crown away from the face
+        [[0.62, 0.12], [0.98, 0.16]].forEach(([o, Lk], i) => { const a = th + back * o + (st.hairFlick || 0) * 0.008, w = 0.17, L = Ro * (1 + Lk * flat), k = 0.6 + 0.4 * i;
+          const b0 = [hc[0] + Math.cos(a - w) * Ro * 0.92, hc[1] + Math.sin(a - w) * Ro * 0.92], b1 = [hc[0] + Math.cos(a + w) * Ro * 0.92, hc[1] + Math.sin(a + w) * Ro * 0.92], ta = a + back * 0.32;
+          extra.push([b0, [hc[0] + Math.cos(ta) * L + dx * k, hc[1] + Math.sin(ta) * L + dy * k], b1]); });
+      }
+      const path = pts => { ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); };
+      const back3 = () => (fx >= 0 ? 1 : -1);
+      ctx.save(); ctx.globalAlpha *= Math.min(1, ph * 1.5); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      const shapes = [poly].concat(extra), shade = st.hairShade || mixHex(hairCol, '#000000', 0.32), shine = st.hairShine || mixHex(hairCol, '#FFFFFF', 0.6);
+      ctx.strokeStyle = '#0B0C0F'; ctx.lineWidth = Math.max(2.4, W * 0.7); for (const sh of shapes) { path(sh); ctx.stroke(); }
+      ctx.fillStyle = hairCol; for (const sh of shapes) { path(sh); ctx.fill(); }
+      // shade inside the hair along the hairline, and a soft shine near the crown
+      ctx.save(); path(poly); ctx.clip();
+      ctx.strokeStyle = shade; ctx.lineWidth = Math.max(2, HR * 0.2); ctx.beginPath(); edge.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.stroke();
+      // strand lines that follow the flow of the hair, so it reads as hair and not a cap
+      ctx.globalAlpha *= 0.55; ctx.lineWidth = Math.max(1.2, HR * 0.055); const sw = (fx >= 0 ? -1 : 1) * 0.25;
+      if (cap.fringe) { const fr = cap.fringe, root = proj(add(c3, mul(dirOf(fr.part - 8, 80), R3 * 1.02)));
+        for (let k = 0; k < 5; k++) { const az = fr.part + (fr.end - fr.part) * (0.12 + 0.19 * k), d = dirOf(az, capEl(cap, az) + 4); if (dot(d, camDir) < 0.05) continue;
+          const q = proj(add(c3, mul(d, R3))), mx = (root[0] + q[0]) / 2, my = (root[1] + q[1]) / 2, bend = 0.22 * (back3());
+          ctx.beginPath(); ctx.moveTo(root[0], root[1]); ctx.quadraticCurveTo(mx - (q[1] - root[1]) * bend, my + (q[0] - root[0]) * bend, q[0], q[1]); ctx.stroke(); }
+      } else if (cap.style === 'quiff') for (const [rr, a0_, a1_] of [[0.52, -1.1, 0.15], [0.68, -0.95, 0.35], [0.84, -0.7, 0.45]]) { ctx.beginPath(); ctx.arc(hc[0], hc[1], Ro * rr, th + a0_ + sw, th + a1_ + sw); ctx.stroke(); }
+      else for (const [rr, a0_, a1_] of [[0.6, -0.75, -0.35], [0.66, 0.1, 0.5], [0.78, -0.25, 0.1]]) { ctx.beginPath(); ctx.arc(hc[0], hc[1], Ro * rr, th + a0_ - lean * 0.2, th + a1_ - lean * 0.2); ctx.stroke(); }
+      ctx.globalAlpha /= 0.55;
+      ctx.strokeStyle = shine; ctx.lineWidth = Math.max(1.5, HR * 0.09); ctx.beginPath(); ctx.arc(hc[0], hc[1], Ro * 0.8, th - 0.5 - lean * 0.3, th - 0.05 - lean * 0.3); ctx.stroke();
+      ctx.restore();
+      ctx.restore();
+      if (ph < 1 && rev && edge.length) out.pen = edge[Math.floor((edge.length - 1) * ph)];
+    }
+    /* A solid lock of hair: a filled blade along the strand, wide at the root, with a dark edge that
+       separates it from what is behind, a shade line along one side and a highlight along the other. */
+    function drawLock(pts, lk, uEnd) {
+      const n = pts.length; if (n < 2) return;
+      const wRoot = (lk.w || 0.5) * R3 * s * (1 + 0.2 * hsq), spike = lk.shape === 'spike';
+      const prof = u => spike ? Math.pow(1 - u, 1.05) * (1 + 0.12 * Math.sin(Math.PI * u)) : Math.pow(1 - u, 0.8) * (1 + 0.4 * Math.sin(Math.PI * u));
+      const Lp = [], Rp = [], C = [];
+      for (let i = 0; i < n; i++) {
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; let nx = -(b[1] - a[1]), ny = b[0] - a[0]; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+        const u = (i / (n - 1)) * uEnd, hw = wRoot / 2 * Math.max(0.03, prof(u));
+        Lp.push([pts[i][0] + nx * hw, pts[i][1] + ny * hw]); Rp.push([pts[i][0] - nx * hw, pts[i][1] - ny * hw]); C.push([pts[i][0], pts[i][1], nx, ny, hw, u]);
+      }
+      const path = () => { ctx.beginPath(); ctx.moveTo(Lp[0][0], Lp[0][1]); for (let i = 1; i < n; i++) ctx.lineTo(Lp[i][0], Lp[i][1]); for (let i = n - 1; i >= 0; i--) ctx.lineTo(Rp[i][0], Rp[i][1]); ctx.closePath(); };
+      ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      path(); ctx.strokeStyle = st.bg; ctx.lineWidth = Math.max(1.6, (st.gap || 0.5) * W * 1.5); ctx.stroke();
+      ctx.fillStyle = hairCol; ctx.fill();
+      const side = lk.side || 0.45, line = (u0, u1, off, col, lw) => { ctx.beginPath(); let on = false;
+        for (const c of C) { if (c[5] < u0 || c[5] > u1) continue; const x = c[0] + c[2] * c[4] * off, y = c[1] + c[3] * c[4] * off; on ? ctx.lineTo(x, y) : (ctx.moveTo(x, y), on = true); }
+        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.stroke(); };
+      line(0.06, 0.82, side, st.hairShade || mixHex(hairCol, '#000000', 0.3), Math.max(1, wRoot * 0.12));
+      line(0.14, 0.52, -side * 0.7, st.hairShine || mixHex(hairCol, '#FFFFFF', 0.6), Math.max(1, wRoot * 0.075));
       ctx.restore();
     }
     function ponytail(pts) { // a full tail: tied at the root, thick in the middle, fine at the tip

@@ -45,6 +45,20 @@ window.run = (step) => {
         lastSole[key] = {t, sc, low, x: so.ball[0], z: so.ball[2]};
       }
     }
+    // the two characters must never pass through each other (heads, or limbs crossing the other's body)
+    if (sc !== 'B' && !(D.touching && D.touching(t))) {
+      const P2 = who => { const p = D.pose(who, sc, t, K.newPose()), pr = K.project(p, V); return {p, pt: n => [pr[J(n) * 3], pr[J(n) * 3 + 1]], h: D.headCircle(p, V)}; };
+      const A = P2('a'), F = P2('f');
+      if (Math.hypot(A.h.x - F.h.x, A.h.y - F.h.y) < (A.h.r + F.h.r) * 0.98) out.push({t: +t.toFixed(2), sc, who: '-', what: 'heads overlap'});
+      const segs = Q => [['root', 'chest'], ['chest', 'neck'], ['lShoulder', 'lElbow'], ['lElbow', 'lWrist'], ['rShoulder', 'rElbow'], ['rElbow', 'rWrist'], ['lHip', 'lKnee'], ['lKnee', 'lAnkle'], ['rHip', 'rKnee'], ['rKnee', 'rAnkle']].map(([a, b]) => [Q.pt(a), Q.pt(b)]);
+      const dseg = (p, q, r, s) => { const d = (a, b, c) => { const vx = c[0] - b[0], vy = c[1] - b[1], L = vx * vx + vy * vy || 1, u = Math.max(0, Math.min(1, ((a[0] - b[0]) * vx + (a[1] - b[1]) * vy) / L)); return Math.hypot(a[0] - b[0] - u * vx, a[1] - b[1] - u * vy); };
+        const cr = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); if (cr(p, q, r) * cr(p, q, s) < 0 && cr(r, s, p) * cr(r, s, q) < 0) return 0;
+        return Math.min(d(p, r, s), d(q, r, s), d(r, p, q), d(s, p, q)); };
+      let m = 1e9; for (const [p, q] of segs(A)) for (const [r, s] of segs(F)) m = Math.min(m, dseg(p, q, r, s));
+      const hd = (H, Q) => Math.min(...segs(Q).map(([p, q]) => dseg([H.x, H.y], [H.x, H.y], p, q))) - H.r;
+      m = Math.min(m, hd(A.h, F), hd(F.h, A));
+      if (m < 4) out.push({t: +t.toFixed(2), sc, who: '-', what: 'the characters touch or overlap (' + m.toFixed(0) + ' px)'});
+    }
     // labels and props must not overlap one another (a label inside its own prop is fine: same owner)
     const its = D.REG.items;
     for (let i = 0; i < its.length; i++) for (let k = i + 1; k < its.length; k++) {

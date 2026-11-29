@@ -118,6 +118,31 @@ def make(kind, p, seed):
         x = svf_bandpass(noise(d, seed), 900, 1300, 1.0) * (0.5 + 0.5 * np.abs(np.sin(2 * math.pi * 9 * t)))
         e = np.clip(t / 0.05, 0, 1) * np.clip((d - t) / 0.1, 0, 1)
         return 0.3 * x * e / (np.max(np.abs(x)) + 1e-9)
+    # comedy kit: a wooden bonk on the head, a sharp crack, coins, a slide whistle, a soft poof, a metal clink
+    if kind == "bonk":
+        d = 0.16; x = sine_sweep(560 * p, 250 * p, d) * env(int(d * SR), 0.001, d, 6)
+        c = svf_bandpass(noise(0.02, seed), 2600, 1800, 1.0) * env(int(0.02 * SR), 0.0005, 0.02, 8); x[:len(c)] += 0.5 * c / (np.max(np.abs(c)) + 1e-9)
+        return 0.42 * x / (np.max(np.abs(x)) + 1e-9)
+    if kind == "crack":
+        d = 0.14; x = svf_bandpass(noise(d, seed), 4200, 1500, 0.7) * env(int(d * SR), 0.0005, 0.06, 9) + 0.5 * sine_sweep(160, 70, d) * env(int(d * SR), 0.001, d, 7)
+        return 0.38 * x / (np.max(np.abs(x)) + 1e-9)
+    if kind == "jingle":
+        d = 0.42; out = np.zeros(int(d * SR)); rng = np.random.default_rng(seed)
+        for k in range(6):
+            f = 2400 + rng.random() * 1800; dd = 0.16; c = (sine_sweep(f, f * 0.995, dd) + 0.4 * sine_sweep(f * 1.51, f * 1.5, dd)) * env(int(dd * SR), 0.001, dd, 6)
+            i = int((k * 0.055 + rng.random() * 0.02) * SR); out[i:i + len(c)] += c[: len(out) - i]
+        return 0.13 * out / (np.max(np.abs(out)) + 1e-9) * 1.6
+    if kind == "whistle":
+        d = 0.55; n = int(d * SR); t = np.arange(n) / SR
+        f = (1500 - 1150 * (t / d) ** 0.8) * (1 + 0.012 * np.sin(2 * math.pi * 7 * t))
+        x = np.sin(2 * math.pi * np.cumsum(f) / SR) * env(n, 0.02, d, 2.5)
+        return 0.13 * x
+    if kind == "poof":
+        d = 0.3; x = svf_bandpass(noise(d, seed), 700, 260, 0.6) * env(int(d * SR), 0.01, d, 5)
+        return 0.28 * x / (np.max(np.abs(x)) + 1e-9)
+    if kind == "clink":
+        d = 0.45; x = (sine_sweep(2200, 2190, d) + 0.6 * sine_sweep(3350, 3340, d) + 0.3 * sine_sweep(5100, 5080, d)) * env(int(d * SR), 0.0008, d, 7)
+        return 0.16 * x
     return np.zeros(1)
 
 

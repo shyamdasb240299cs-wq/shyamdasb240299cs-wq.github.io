@@ -108,18 +108,30 @@ Read on demand, not up front:
   keyed to the words of the user's voiceover (`words.json`), acted by stickmen, with board labels,
   props, word-synced captions and sound cues.
   - Comparison videos: one character per model, coloured by team (Claude = orange spiky hair, GPT =
-    white quiff). The intro ties to the voiceover's first line: each team's pencil draws its character.
+    white side-swept bangs). The intro ties to the voiceover's first line: the team pencils clash like
+    swords, then each draws its character.
+  - Acting (the user found idle characters and simple gestures odd): a facing-locked mocap stance,
+    mocap gestures on the upper body only (`MASK.upper`), IK poses (arms crossed, hands on hips,
+    facepalm, fist pump, flex, head rub, pointing with a drawn finger, holding props), head acting
+    (looks to camera, double-takes, bonk dips, dazed wobble) and root moves (jumps, pedestals).
+  - Every comparison gets a physical gag for the loser (the user asked for literally funny moments):
+    falling pieces are simulated once at init, bounce off the heads they hit, dip the head and squash
+    the hair.
+  - Sound: no pencil scribbles (they masked the voice). Busy sounds (typing, steps, paper) go only
+    between words.
   - Standing scenes use the foot planner in `short.js` (feet pinned where they land, quick lifted
     steps instead of skating). Front-facing scenes straighten the head so the face shows.
   - **Check before rendering, three ways** (the user asked for double and triple checks):
     1. `node bin/qa_short.cjs <dir> --global G --file short.js --data words.json --step 0.05` must
        print `clean`. It flags hands or heads over labels, labels overlapping, labels in the
-       unsafe bands, feet below the floor and planted feet sliding.
+       unsafe bands, feet below the floor, planted feet sliding, and the two characters touching
+       or passing through each other (except where `debug.touching(t)` says contact is meant).
     2. Look at frame sheets with `node bin/story_frames.cjs ... --times ...` at 2 per second, plus
        close-ups (`--crop`) of faces, hands and feet around every action.
     3. After rendering, look at frames pulled from the MP4 itself and check its duration and audio.
   - Render: `node bin/render_story.cjs <dir> <out.mp4> --global G --file short.js --data words.json
-    --vo vo.mp3` (the effects duck under the voice; loudness -14 LUFS).
+    --vo vo.mp3` (the effects duck under the voice; loudness -14 LUFS). For the upload master add
+    `--scale 1.3333333333 --fps 60 --crf 14 --workers 4` (1440×2560, 60 fps, x264 high profile).
   - Character sheet: `node bin/cast_sheet.cjs short.js out.png --cast cast.json`.
   - The user rewrites lines while recording: always run `align.py`, copy what was heard into
     `script.json`, and re-align before timing anything.
