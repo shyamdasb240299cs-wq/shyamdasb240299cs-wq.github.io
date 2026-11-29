@@ -138,7 +138,8 @@
   /* Blend two poses: root position lerp, every bone direction nlerp, canonical bone lengths. */
   function mix(a, b, w, out = newPose(), mask) {
     const pa = a.p, pb = b.p, po = out.p;
-    for (let c = 0; c < 3; c++) po[c] = pa[c] + (pb[c] - pa[c]) * w;
+    const wr = mask ? w * mask[0] : w;
+    for (let c = 0; c < 3; c++) po[c] = pa[c] + (pb[c] - pa[c]) * wr;
     for (let j = 1; j < J; j++) {
       const p = PARENT[j], ww = mask ? w * mask[j] : w; let d = [0, 0, 0], L = 0;
       for (let c = 0; c < 3; c++) {
@@ -148,7 +149,8 @@
       L = Math.sqrt(L) || 1;
       for (let c = 0; c < 3; c++) po[j * 3 + c] = po[p * 3 + c] + d[c] / L * BONE[j];
     }
-    let h = 0; for (let c = 0; c < 3; c++) { out.hf[c] = a.hf[c] + (b.hf[c] - a.hf[c]) * w; h += out.hf[c] ** 2; }
+    const wh = mask ? w * mask[I.head] : w;
+    let h = 0; for (let c = 0; c < 3; c++) { out.hf[c] = a.hf[c] + (b.hf[c] - a.hf[c]) * wh; h += out.hf[c] ** 2; }
     h = Math.sqrt(h) || 1; for (let c = 0; c < 3; c++) out.hf[c] /= h;
     return out;
   }
@@ -361,6 +363,7 @@
     swoop: [[[-30, 80, 0.98], [8, 70, 1.12], [42, 50, 1.12], [58, 30, 1.04]], [[-14, 84, 0.98], [18, 74, 1.13], [46, 58, 1.12]]],
     cowlick: [[[160, 66, 0.98], [165, 84, 1.3], [140, 96, 1.46]], [[130, 62, 0.98], [118, 80, 1.3], [96, 88, 1.4]]],
     curl: [[[8, 62, 0.99], [16, 58, 1.1], [24, 50, 1.12], [20, 43, 1.07], [12, 46, 1.06], [13, 53, 1.08]]],
+    pony: [[[165, 56, 0.98], [155, 46, 1.38], [146, 30, 1.74], [140, 8, 1.9], [142, -18, 1.84], [150, -38, 1.66]], [[-24, 80, 0.98], [6, 74, 1.1], [36, 58, 1.08]], [[-8, 84, 0.98], [-34, 72, 1.08], [-56, 52, 1.05]]],
     none: [],
   };
 
@@ -470,6 +473,37 @@
       return {pts: spline(p2.map(q => [q[0] + jit(seed, 200 + q[0] | 0, amp * 0.5), q[1]]), 0.5, 5), behind: zAvg < hc[2] - HR * 0.15};
     });
     items.push({id: 'head', ord: 0, z: hc[2] + 0.001, head: true});
+    if (st.dress) {
+      const g = n => get(pose, I[n]), pel = lerp3(g('lHip'), g('rHip'), 0.5);
+      const upB = norm(sub(g('chest'), pel)); let lat = sub(g('lHip'), g('rHip')); lat = norm(sub(lat, mul(upB, dot(lat, upB))));
+      const fwd = norm(cross(lat, upB)), kneeMid = lerp3(g('lKnee'), g('rKnee'), 0.5), kneeGap = len(sub(g('lKnee'), g('rKnee'))) / 2;
+      const flare = st.dress.flare || 1;
+      const rings = [
+        {c: lerp3(g('chest'), g('neck'), 0.72), a: 8.5, b: 6},
+        {c: add(lerp3(g('spine'), g('chest'), 0.85), mul(fwd, 2.2)), a: 11.5, b: 10.5},
+        {c: lerp3(pel, g('spine'), 0.8), a: 8.2, b: 7.6},
+        {c: add(pel, mul(upB, -3)), a: 13.5, b: 11.5},
+        {c: add(kneeMid, [0, 7, 0]), a: Math.max(22, kneeGap + 9) * flare, b: 20 * flare, hem: true},
+      ];
+      const P2 = rings.map(r => { const pts = []; for (let k = 0; k < 28; k++) { const th = k / 28 * Math.PI * 2; pts.push(proj(add(add(r.c, mul(lat, r.a * Math.cos(th))), mul(fwd, r.b * Math.sin(th))))); } return pts; });
+      const top = proj(rings[0].c), bot = proj(rings[3].c); let ax = [top[0] - bot[0], top[1] - bot[1]]; const al = Math.hypot(ax[0], ax[1]) || 1; ax = [ax[0] / al, ax[1] / al];
+      const perp = [-ax[1], ax[0]], dp = q => q[0] * perp[0] + q[1] * perp[1];
+      const ext = pts => { let lo = 0, hi = 0; pts.forEach((q, i) => { if (dp(q) < dp(pts[lo])) lo = i; if (dp(q) > dp(pts[hi])) hi = i; }); return [lo, hi]; };
+      const left = [], right = [];
+      P2.forEach(pts => { const [lo, hi] = ext(pts); left.push(pts[lo]); right.push(pts[hi]); });
+      // the hem: the half of the hem ring that faces down/towards the camera
+      const H = P2[4], [hl, hh] = ext(H), arcA = [], arcB = [];
+      for (let i = hl; ; i = (i + 1) % 28) { arcA.push(H[i]); if (i === hh) break; }
+      for (let i = hl; ; i = (i + 27) % 28) { arcB.push(H[i]); if (i === hh) break; }
+      const avg = a => a.reduce((m, q) => m + q[1] * ax[1] * -1 + q[0] * ax[0] * -1, 0) / a.length;
+      const hem = avg(arcA) > avg(arcB) ? arcA : arcB;
+      const outline = spline(left.map(q => [q[0], q[1]]), 0.5, 6).concat(hem.map(q => [q[0], q[1]]), spline(right.slice().reverse().map(q => [q[0], q[1]]), 0.5, 6));
+      const zD = Math.max(...items.filter(it => it.id === 'torso' || /Leg|Foot/.test(it.id)).map(it => it.z)) + 0.001;
+      items.push({id: 'dress', ord: 3.5, z: zD, dress: outline, waist: P2[2]});
+      // the near arm stays in front of the dress
+      items.forEach(it => { if (/Arm|Hand/.test(it.id) && it.z >= items[0].z - 1e-6) it.z = Math.max(it.z, zD + 0.002); });
+    }
+
 
     if (st.extras) for (const ex of st.extras) items.push({id: 'extra', ord: 99, z: ex.z, extra: ex});
     const zt = items[0].z;
@@ -560,6 +594,14 @@
         if (por < 1 && rev) out.pen = h;
       } else if (it.head) {
         drawHead(por);
+      } else if (it.dress) {
+        const o = it.dress, d = st.dress;
+        ctx.fillStyle = d.color || '#FF7EB9'; ctx.strokeStyle = st.ink; ctx.lineWidth = Math.max(1.2, W * 0.32); ctx.lineJoin = 'round';
+        ctx.globalAlpha = por < 1 ? por : 1;
+        ctx.beginPath(); o.forEach((q, i) => { const x = q[0] + jit(seed, 300 + i, amp * 0.4), y = q[1] + jit(seed, 400 + i, amp * 0.4); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath(); ctx.fill(); ctx.stroke();
+        if (d.belt !== false) { const wz = it.waist, [a, b] = [0, 14]; ctx.strokeStyle = d.belt || st.ink; ctx.globalAlpha = 0.7; ctx.lineWidth = Math.max(1, W * 0.25);
+          ctx.beginPath(); for (let k = 0; k <= 14; k++) { const q = wz[k]; k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); } ctx.stroke(); }
+        ctx.globalAlpha = 1;
       }
       ctx.restore();
     }
@@ -577,6 +619,16 @@
       if (pc < 1 && rev) out.pen = cp[cp.length - 1];
       if (st.face && pf > 0) drawFace(pf);
       drawHair(false, ph);
+      if (st.bow && ph > 0.5) drawBow();
+    }
+    function drawBow() {
+      const A = 150 * Math.PI / 180, E = 58 * Math.PI / 180;
+      const n = add(add(mul(hf, Math.cos(E) * Math.cos(A)), mul(lf, Math.cos(E) * Math.sin(A))), mul(up, Math.sin(E)));
+      const p = proj(add(c3, mul(n, R3 * 1.02))), k = R3 * s / 14.5;
+      ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(-0.35 + jit(seed, 77, 0.05));
+      ctx.fillStyle = typeof st.bow === 'string' ? st.bow : '#FF7EB9'; ctx.strokeStyle = st.ink; ctx.lineWidth = Math.max(1, W * 0.22); ctx.lineJoin = 'round';
+      for (const sg of [-1, 1]) { ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(sg * 5 * k, -5.5 * k, sg * 7.5 * k, -1 * k); ctx.quadraticCurveTo(sg * 6 * k, 3.5 * k, 0, 0); ctx.fill(); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(0, 0, 1.7 * k, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
     }
     function drawHair(behind, ph) {
       if (ph <= 0) return;
@@ -586,10 +638,29 @@
         const L = polyLen(h.pts), u = tot ? Math.max(0, Math.min(1, (ph * tot - acc) / L)) : 1; acc += L;
         if (h.behind !== behind || u <= 0) continue;
         const pts = cut(h.pts, u); if (pts.length < 2) continue;
+        if (st.hair === 'pony' && h === hair[0]) { ponytail(pts); continue; }
         taper(pts, W * 0.95);
         if (u < 1 - 1e-6 && rev) out.pen = pts[pts.length - 1];
       }
       ctx.restore();
+    }
+    function ponytail(pts) { // a full tail: tied at the root, thick in the middle, fine at the tip
+      const n = pts.length, Lp = [], Rp = [], w = W * 2.6;
+      for (let i = 0; i < n; i++) {
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; let nx = -(b[1] - a[1]), ny = b[0] - a[0]; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+        const u = i / (n - 1), hw = w / 2 * (0.32 + 0.9 * Math.sin(Math.PI * Math.min(1, u * 1.15)) * (1 - 0.55 * u));
+        Lp.push([pts[i][0] + nx * hw, pts[i][1] + ny * hw]); Rp.push([pts[i][0] - nx * hw, pts[i][1] - ny * hw]);
+      }
+      ctx.beginPath(); ctx.moveTo(Lp[0][0], Lp[0][1]); for (const q of Lp) ctx.lineTo(q[0], q[1]);
+      for (let i = n - 1; i >= 0; i--) ctx.lineTo(Rp[i][0], Rp[i][1]); ctx.closePath();
+      ctx.fill(); ctx.strokeStyle = st.ink; ctx.lineWidth = Math.max(1, W * 0.22); ctx.lineJoin = 'round'; ctx.stroke();
+      // a few strands inside the tail
+      ctx.globalAlpha = 0.45; ctx.lineWidth = Math.max(1, W * 0.14); ctx.beginPath();
+      for (let i = 1; i < n - 1; i++) { ctx.moveTo(pts[i][0], pts[i][1]); ctx.lineTo((pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2); }
+      ctx.stroke(); ctx.globalAlpha = 1;
+      // hair tie at the root
+      ctx.fillStyle = typeof st.bow === 'string' ? st.bow : st.accent; ctx.beginPath(); ctx.arc(pts[0][0], pts[0][1], W * 0.55, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = hairCol;
     }
     function taper(pts, w) { // thick at the root, fine at the tip
       const n = pts.length, Lp = [], Rp = [];
@@ -639,6 +710,7 @@
             const ry = 2.35 * sz * Math.max(0.09, F.open * (1 - closed) * (1 - 0.45 * Math.max(0, F.happy))) * pe;
             ctx.beginPath(); ctx.ellipse(gx * 1.6, gy * 1.6, 1.55 * sz * pe, ry, 0, 0, 7); ctx.fill();
             if (F.sparkle > 0.3) { ctx.fillStyle = st.bg; ctx.beginPath(); ctx.arc(gx * 1.6 + 0.5, gy * 1.6 + 0.8, 0.55, 0, 7); ctx.fill(); ctx.fillStyle = ink; }
+            if (st.lashes && ry > 0.8) { ctx.lineWidth = 0.6; for (const k of [0, 1]) { ctx.beginPath(); ctx.moveTo(side * (0.9 + k * 0.5), ry * 0.75 - k * 0.5); ctx.lineTo(side * (2.1 + k * 0.5), ry * 0.75 + 0.9 - k * 0.2); ctx.stroke(); } }
           }
         });
         // brows only when the expression uses them
@@ -662,9 +734,36 @@
           }
         }
       }
+      if (st.glasses) for (const side of [1, -1]) {
+        const g = at(22 * side, 13); if (g.vis < -0.05) continue; ctx.globalAlpha = fade(g.vis);
+        local(g, () => { ctx.lineWidth = 0.55; ctx.beginPath(); ctx.ellipse(0, 0, 2.9, 2.7, 0, 0, 7); ctx.stroke(); });
+      }
+      if (st.glasses) { const a = at(9, 14), b = at(-9, 14); if (a.vis > 0 && b.vis > 0) { ctx.globalAlpha = 1; ctx.lineWidth = Math.max(1, W * 0.18); ctx.beginPath(); ctx.moveTo(a.c[0], a.c[1]); ctx.lineTo(b.c[0], b.c[1]); ctx.stroke(); } }
+      if (st.beard) {
+        // a fluffy white beard hanging from the jaw, and a moustache over the mouth
+        const pts = []; const col = typeof st.beard === 'string' ? st.beard : '#D9DCE1';
+        for (let az = -62; az <= 62; az += 8) { const q = at(az, -6 - 34 * Math.cos(az * Math.PI / 180) ** 0.6); if (q.vis > -0.2) pts.push(q.c); }
+        if (pts.length > 2) {
+          const ch = at(0, -62), tipX = ch.c[0], tipY = ch.c[1] + HR * 0.78;
+          ctx.globalAlpha = 1; ctx.fillStyle = col; ctx.strokeStyle = st.ink; ctx.lineWidth = Math.max(1, W * 0.28);
+          ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+          const L = pts[pts.length - 1], F0 = pts[0];
+          ctx.quadraticCurveTo(L[0] + (tipX - L[0]) * 0.2, tipY - HR * 0.2, tipX + HR * 0.08, tipY);
+          ctx.quadraticCurveTo(F0[0] + (tipX - F0[0]) * 0.2, tipY - HR * 0.25, F0[0], F0[1]);
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          // a few hair strokes in the beard
+          ctx.lineWidth = Math.max(1, W * 0.16); ctx.globalAlpha = 0.5;
+          for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.moveTo(tipX + k * HR * 0.14, ch.c[1] + HR * 0.05); ctx.lineTo(tipX + k * HR * 0.1, ch.c[1] + HR * 0.45); ctx.stroke(); }
+          ctx.globalAlpha = 1;
+        }
+        const mu = at(F.skew * 9, -12); if (mu.vis > -0.05) { ctx.globalAlpha = fade(mu.vis);
+          local(mu, () => { ctx.fillStyle = col; ctx.strokeStyle = st.ink; ctx.lineWidth = 0.5;
+            for (const sd of [-1, 1]) { ctx.beginPath(); ctx.moveTo(0, 0.6); ctx.quadraticCurveTo(sd * 2.4, 1.6, sd * 4.2, -0.8); ctx.quadraticCurveTo(sd * 2.2, -0.2, 0, -0.4); ctx.closePath(); ctx.fill(); ctx.stroke(); } }); }
+      }
       // mouth
       const mf = at(F.skew * 9, -15);
-      if (mf.vis > -0.05 && pm > 0) {
+      if (mf.vis > -0.05 && pm > 0 && (!st.beard || Math.max(F.mouthOpen, st.talk || 0) > 0.15)) {
         ctx.globalAlpha = fade(mf.vis);
         local(mf, () => {
           const w = 3.1 * F.wide * Math.min(1, pm * 1.5), open = Math.max(F.mouthOpen, talk), c = F.curve;

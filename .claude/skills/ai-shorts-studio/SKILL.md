@@ -104,6 +104,10 @@ Read on demand, not up front:
   - Preview the moves with `bin/motion_preview.py`.
   - Wiring it into `engine.js` (replacing the v2 rig) is the next step, once the user
     approves the preview.
+- **Story Shorts** (`stories/README.md`): wordless stickman stories with the same cast.
+  - First story: `stories/pencil-love/story.js`.
+  - Render with `bin/render_story.cjs`.
+  - Use them for evergreen, character-led Shorts beside the news ones.
 
 ## Setup (first run on a new machine)
 
