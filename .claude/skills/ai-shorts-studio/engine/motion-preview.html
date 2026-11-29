@@ -1,0 +1,719 @@
+<title>Kai Motion Library</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shantell+Sans:ital,wght@0,400;0,600;0,800;1,500&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one chalkboard column. A sticky tool rail controls every stage; stages are wide canvases,
+   the move library is a responsive grid of small stages. Single dark look on purpose: it is the
+   board the Shorts are drawn on. */
+:root {
+  --board: #17191E; --panel: #1D2027; --line: #2E323B; --ink: #F3EFE6; --muted: #A9ACB4; --dim: #6E727C;
+  --accent: #FF7847; --yellow: #FFD84D; --mint: #4FE3B0; --sky: #6EC1FF;
+  --display: 'Shantell Sans', 'Comic Sans MS', 'Segoe Print', cursive;
+  --body: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --r: 14px;
+  color-scheme: dark;
+}
+html { background: var(--board); }
+body { background: var(--board); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--board); }
+.wrap { max-width: 1160px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--display); font-weight: 800; letter-spacing: -0.01em; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.1rem, 5.4vw, 3.7rem); line-height: 1.02; }
+h2 { font-size: clamp(1.5rem, 3.2vw, 2.1rem); line-height: 1.1; }
+h3 { font-size: 1.15rem; font-weight: 600; }
+p { margin: 0; }
+a { color: var(--sky); text-underline-offset: 3px; }
+a:hover { color: var(--ink); }
+.lead { color: var(--muted); font-size: 1.08rem; max-width: 62ch; }
+.eyebrow { font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+.mono { font-family: var(--mono); }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; border-radius: 6px; }
+
+/* hero */
+.hero { padding-block: 28px 8px; display: grid; gap: 18px; }
+.hero-top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 14px 24px; }
+.hero-top > div { min-width: 0; display: grid; gap: 10px; }
+.stage { position: relative; border: 1.5px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--board); }
+.stage canvas { display: block; width: 100%; height: 100%; }
+.hero .stage { aspect-ratio: 16 / 8.2; max-height: 540px; width: 100%; }
+.stage .cap { position: absolute; left: 12px; bottom: 10px; font-family: var(--mono); font-size: 0.72rem; color: var(--dim); pointer-events: none; }
+.btn { display: inline-flex; align-items: center; gap: 8px; border: 1.5px solid var(--line); background: var(--panel); border-radius: 999px; padding: 8px 15px; cursor: pointer; font-weight: 600; font-size: 0.92rem; white-space: nowrap; }
+.btn:hover { border-color: var(--dim); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #1A1410; }
+.btn.primary:hover { filter: brightness(1.07); }
+
+/* tool rail */
+.rail { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: color-mix(in srgb, var(--board) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); margin-top: 18px; }
+.rail .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-block: 9px; }
+.ctl { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; color: var(--muted); min-width: 0; }
+.seg { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; }
+.seg button { border: 0; background: transparent; padding: 5px 12px; cursor: pointer; font-size: 0.84rem; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--board); font-weight: 600; }
+.ctl select { background: var(--panel); border: 1.5px solid var(--line); border-radius: 8px; padding: 4px 8px; font-size: 0.85rem; }
+.ctl input[type=range] { width: 96px; accent-color: var(--accent); }
+.chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.86rem; color: var(--muted); }
+.chk input { accent-color: var(--accent); width: 16px; height: 16px; }
+#angleVal { font-family: var(--mono); font-size: 0.78rem; color: var(--ink); min-width: 3.2em; display: inline-block; }
+
+section { padding-block: 46px 6px; display: grid; gap: 18px; }
+.sec-head { display: grid; gap: 8px; max-width: 70ch; }
+
+/* faces */
+.faces { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
+.faces .stage { aspect-ratio: 1 / 1; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-content: start; }
+.chip { border: 1.5px solid var(--line); background: var(--panel); border-radius: 999px; padding: 6px 13px; cursor: pointer; font-family: var(--display); font-weight: 600; font-size: 0.95rem; }
+.chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.face-side { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.note { color: var(--muted); font-size: 0.92rem; }
+
+/* scenes */
+.scenes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.scene { display: grid; gap: 10px; min-width: 0; }
+.scene .stage { aspect-ratio: 16 / 10; }
+.scene p { color: var(--muted); font-size: 0.93rem; }
+
+/* move library */
+.group-title { display: flex; align-items: baseline; gap: 12px; margin-top: 10px; }
+.group-title span { font-family: var(--mono); font-size: 0.74rem; color: var(--dim); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 14px; }
+.card { display: grid; grid-template-rows: auto auto; border: 1.5px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--board); min-width: 0; }
+.card .stage { border: 0; border-radius: 0; aspect-ratio: 4 / 4.6; border-bottom: 1px solid var(--line); }
+.card .meta { padding: 10px 12px 12px; display: grid; gap: 4px; }
+.card .row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.card h3 { font-size: 1.08rem; }
+.card .desc { color: var(--muted); font-size: 0.84rem; line-height: 1.4; }
+.tag { font-family: var(--mono); font-size: 0.68rem; color: var(--dim); white-space: nowrap; }
+.tag.loop { color: var(--mint); }
+.card .frames { justify-self: start; margin-top: 6px; border: 1.5px solid var(--line); background: transparent; border-radius: 999px; padding: 4px 11px; font-size: 0.8rem; cursor: pointer; color: var(--ink); }
+.card .frames:hover { border-color: var(--accent); }
+
+/* frame viewer */
+[hidden] { display: none !important; }
+.viewer { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, #0B0C0F 86%, transparent); display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.viewer .box { width: min(980px, 100%); max-height: 100%; overflow: auto; background: var(--board); border: 1.5px solid var(--line); border-radius: 18px; padding: 16px; display: grid; gap: 12px; }
+.viewer .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.viewer .big { aspect-ratio: 16 / 9.5; }
+.viewer .ctrls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.viewer input[type=range] { flex: 1 1 200px; accent-color: var(--accent); min-width: 0; }
+.strip { overflow-x: auto; border: 1.5px solid var(--line); border-radius: 10px; }
+.strip canvas { display: block; height: 128px; cursor: pointer; }
+#vfLabel { font-family: var(--mono); font-size: 0.82rem; color: var(--muted); min-width: 11em; }
+
+/* research */
+.tbl { overflow-x: auto; border: 1.5px solid var(--line); border-radius: var(--r); }
+table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 0.9rem; }
+th, td { text-align: left; vertical-align: top; padding: 11px 13px; border-bottom: 1px solid var(--line); }
+th { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+td:first-child { font-weight: 600; }
+.pick { color: var(--mint); font-weight: 600; }
+.no { color: var(--accent); }
+.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.cols > div { border-top: 2px solid var(--line); padding-top: 12px; display: grid; gap: 6px; min-width: 0; }
+.cols h3 { font-size: 1.05rem; }
+.cols p { color: var(--muted); font-size: 0.92rem; }
+footer { padding-block: 40px 56px; color: var(--dim); font-size: 0.84rem; display: grid; gap: 8px; }
+footer p { max-width: 90ch; }
+
+@media (max-width: 860px) {
+  .faces, .scenes, .cols { grid-template-columns: minmax(0, 1fr); }
+  .hero .stage { aspect-ratio: 4 / 3.6; }
+  .rail { position: static; }
+}
+@media (max-width: 520px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .card .desc { display: none; }
+  .ctl input[type=range] { width: 90px; }
+  .rail .wrap { gap: 8px 12px; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<header class="wrap hero">
+  <div class="hero-top">
+    <div>
+      <span class="eyebrow">Stickman cast · motion preview</span>
+      <h1>Kai, drawn by hand,<br>moved by real people</h1>
+      <p class="lead">A pencil draws Kai, then he comes to life. Every move after that is traced from motion capture of real people, frame by frame, the way old films traced actors. His limbs bend in smooth curves instead of hinges.</p>
+    </div>
+    <button class="btn primary" id="redraw" type="button">✎ Draw him again</button>
+  </div>
+  <div class="stage" id="heroStage"><canvas id="hero" aria-label="A pencil draws the stickman Kai, who comes to life, waves and jumps for joy"></canvas><span class="cap" id="heroCap"></span></div>
+</header>
+
+<nav class="rail" aria-label="Preview controls">
+  <div class="wrap">
+    <div class="ctl"><span>Frames</span>
+      <div class="seg" role="group" aria-label="Frame rate">
+        <button type="button" id="lookSmooth" aria-pressed="true">Smooth</button>
+        <button type="button" id="lookTwos" aria-pressed="false">On twos</button>
+      </div>
+    </div>
+    <div class="ctl"><label for="angle">View</label>
+      <input type="range" id="angle" min="-180" max="180" step="5" value="30" disabled>
+      <span id="angleVal">auto</span>
+      <label class="chk"><input type="checkbox" id="angleAuto" checked> auto</label>
+    </div>
+    <div class="ctl"><label for="hair">Hair</label>
+      <select id="hair"><option value="sprout">Sprout</option><option value="spikes">Spikes</option><option value="swoop">Swoop</option><option value="curl">Curl</option><option value="cowlick">Cowlick</option><option value="none">None</option></select>
+    </div>
+    <label class="chk"><input type="checkbox" id="ref"> Traced skeleton</label>
+    <label class="chk"><input type="checkbox" id="onion"> Onion skin</label>
+    <div class="ctl"><span>Speed</span>
+      <div class="seg" role="group" aria-label="Playback speed">
+        <button type="button" id="sp05" aria-pressed="false">½×</button>
+        <button type="button" id="sp1" aria-pressed="true">1×</button>
+        <button type="button" id="spPause" aria-pressed="false">Pause</button>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<main class="wrap">
+  <section aria-labelledby="h-faces">
+    <div class="sec-head">
+      <span class="eyebrow">Faces</span>
+      <h2 id="h-faces">17 expressions, and they turn with his head</h2>
+      <p class="lead">Eyes, brows and mouth sit on the head as if it were a ball, so a 3/4 view shifts them naturally. He blinks on his own, looks where he is going, and every expression blends into the next.</p>
+    </div>
+    <div class="faces">
+      <div class="stage"><canvas id="faceCanvas" aria-label="Kai close up showing the selected expression"></canvas></div>
+      <div class="face-side">
+        <div class="chips" id="chips" role="group" aria-label="Expressions"></div>
+        <label class="chk"><input type="checkbox" id="talk"> Talk (mouth follows the voice in the Shorts)</label>
+        <p class="note">Tap an expression. When you leave it alone it cycles through them all.</p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-hands">
+    <div class="sec-head">
+      <span class="eyebrow">Hands on</span>
+      <h2 id="h-hands">He touches things for real</h2>
+      <p class="lead">The pencil tip sits exactly on the ink it lays down. Hands grip the sides of the box. A pointing finger lines up with what it points at. Recorded motion moves the body, and a small inverse-kinematics fix puts each hand exactly on its target.</p>
+    </div>
+    <div class="scenes">
+      <div class="scene"><div class="stage"><canvas id="scWrite" aria-label="Kai writes on the board with a pencil, then points at what he wrote"></canvas></div>
+        <h3>Writes, then points at it</h3><p>Letters come from a single-stroke pen font, so the pencil traces every real stroke while the body moves from a chalkboard-writing recording.</p></div>
+      <div class="scene"><div class="stage"><canvas id="scBox" aria-label="Kai squats, lifts a box, carries it and sets it down"></canvas></div>
+        <h3>Lifts, carries, sets down</h3><p>The box rests on the floor until his hands reach it, rides between his palms while he walks, and lands where he puts it.</p></div>
+      <div class="scene"><div class="stage"><canvas id="scToss" aria-label="Kai tosses a box onto a stack and cheers"></canvas></div>
+        <h3>Tosses onto the stack</h3><p>The box leaves his hands at the real release moment, flips once in the air and lands square on the stack.</p></div>
+      <div class="scene"><div class="stage"><canvas id="scPoint" aria-label="Kai points at a card, then thinks with his hand on his chin"></canvas></div>
+        <h3>Points, then thinks</h3><p>The finger aims at the card wherever it is, his head turns to look, and then his hand goes to his chin.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-moves">
+    <div class="sec-head">
+      <span class="eyebrow">Move library</span>
+      <h2 id="h-moves">31 moves, all traced from real people</h2>
+      <p class="lead">Each card plays the move live. Open <b>Frames</b> to step through the drawings one at a time. The small code is the recording it was traced from.</p>
+    </div>
+    <div id="library"></div>
+  </section>
+
+  <section aria-labelledby="h-how">
+    <div class="sec-head">
+      <span class="eyebrow">Research</span>
+      <h2 id="h-how">How to get natural motion for a stickman</h2>
+      <p class="lead">Ready-made human motion exists, and some of it is free for commercial use. Here are the options I looked at, and which one this uses.</p>
+    </div>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Source</th><th>What it is</th><th>Use on a monetised channel</th><th>Verdict</th></tr></thead>
+        <tbody>
+          <tr><td><a href="http://mocap.cs.cmu.edu" target="_blank" rel="noopener">CMU Motion Capture Database</a></td><td>About 2,600 recordings of real people: walks, gestures, writing on a chalkboard, lifting boxes, dances. BVH files.</td><td>Yes. "Free for use in research and commercial projects worldwide."</td><td class="pick">Used. Installed and traced onto Kai.</td></tr>
+          <tr><td>Your own video, traced with <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker" target="_blank" rel="noopener">MediaPipe Pose</a></td><td>Film yourself on a phone doing any move. Pose tracking finds 33 body points in each frame and I retarget them onto Kai. This is rotoscoping, done by computer.</td><td>Yes. Apache 2.0, and it is your own footage.</td><td class="pick">Best for custom moves. Send a clip and I add it.</td></tr>
+          <tr><td><a href="https://www.mixamo.com" target="_blank" rel="noopener">Adobe Mixamo</a></td><td>2,000+ polished moves, from casual gestures to fights. FBX files.</td><td>Royalty-free in videos, but needs your Adobe login, so I can't download from here.</td><td>Good add-on. Download a move and send it.</td></tr>
+          <tr><td><a href="https://quaternius.com/packs/universalanimationlibrary.html" target="_blank" rel="noopener">Quaternius Universal Animation Library</a></td><td>120+ hand-keyed game animations: clean, loopable, a bit game-like.</td><td>Yes. CC0.</td><td>Fallback for game loops.</td></tr>
+          <tr><td><a href="https://www.rokoko.com/products/motion-library" target="_blank" rel="noopener">Rokoko Motion Library</a></td><td>Studio mocap. Around 150 free moves with an account.</td><td>Yes, under their licence, with an account.</td><td>Optional.</td></tr>
+          <tr><td>AI text-to-motion (MDM, MoMask)</td><td>Type "a person waves" and get motion.</td><td class="no">Trained on HumanML3D / AMASS, which are licensed for non-commercial research.</td><td class="no">Skip for a monetised channel.</td></tr>
+          <tr><td>Hand-keyed, frame by frame</td><td>Pose every drawing by hand.</td><td>Yes.</td><td>Most control, slowest. Used only for small fixes.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="cols">
+      <div><h3>Traced, not puppeteered</h3><p>The old rig swung straight segments around hinges, so it looked mechanical. Now every bone direction comes from a recording of a real body, including the small weight shifts, follow-through and overlap. Kai's proportions stay the same in every move.</p></div>
+      <div><h3>Drawn like a cartoon</h3><p>Limbs are smooth curves through the joints, so there are no hinges. Far limbs are a shade dimmer, and lines that cross get a small gap. The ink boils 12 times a second. Switch Frames to On twos for classic hand-drawn timing: 15 drawings a second, each shown twice.</p></div>
+      <div><h3>Alive on top</h3><p>Hair hangs on springs and swings with his head. Jumps stretch and land with a squash. Fast hands leave speed lines. He blinks, his gaze follows targets, and his face changes with the beat of the voiceover.</p></div>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>Motion data: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu), created with funding from NSF EIA-0196217. BVH conversion by B. Hahne. Each card names the recording it uses.</p>
+  <p>Pen font: EMS Readability by Sheldon B. Michaels, a single-line derivative of Source Sans Pro (SIL Open Font License).</p>
+</footer>
+
+<div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="vTitle">
+  <div class="box">
+    <div class="top"><h2 id="vTitle">Frames</h2><button class="btn" type="button" id="vClose">Close</button></div>
+    <div class="stage big"><canvas id="vCanvas" aria-label="The selected drawing, large"></canvas></div>
+    <div class="ctrls">
+      <button class="btn" type="button" id="vPrev" aria-label="Previous drawing">◀</button>
+      <button class="btn" type="button" id="vPlay">Play</button>
+      <button class="btn" type="button" id="vNext" aria-label="Next drawing">▶</button>
+      <input type="range" id="vRange" min="0" max="10" step="1" value="0" aria-label="Drawing number">
+      <span id="vfLabel"></span>
+    </div>
+    <div class="strip" id="vStripWrap"><canvas id="vStrip" aria-label="Every drawing of the move, 15 per second"></canvas></div>
+    <p class="note">15 drawings per second, each held for two frames ("on twos"). Arrow keys step, Space plays, Esc closes.</p>
+  </div>
+</div>
+
+<script src="stickman.js"></script>
+<script>
+'use strict';
+const K = window.Stickman;
+const BG = '#17191E', INK = '#F3EFE6', ACC = '#FF7847', LINE = '#2E323B';
+const S = {look: 'smooth', angle: null, hair: 'sprout', ref: false, onion: false, speed: 1, paused: false};
+const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (reduce) S.paused = true;
+let clock = 0, lastNow = null, pen = null;
+const views = [];
+const $ = id => document.getElementById(id);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const smooth = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
+const tq = t => S.look === 'twos' ? Math.floor(t * 15 + 1e-6) / 15 : t;
+const drawingNo = t => S.look === 'twos' ? Math.floor(t * 15 + 1e-6) : Math.floor(t * 12);
+const hashStr = s => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 9973; return h; };
+
+// ------------------------------------------------------------ canvases
+const io = new IntersectionObserver(es => es.forEach(e => { const v = e.target._view; if (v) v.visible = e.isIntersecting; }), {rootMargin: '160px'});
+function makeView(canvas, draw, o = {}) {
+  const v = {canvas, ctx: canvas.getContext('2d'), draw, visible: true, w: 0, h: 0, dpr: 1, t0: 0, alwaysOn: !!o.alwaysOn};
+  const fit = () => { const r = canvas.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+    v.w = r.width; v.h = r.height; v.dpr = dpr; canvas.width = Math.max(1, Math.round(r.width * dpr)); canvas.height = Math.max(1, Math.round(r.height * dpr)); v.dirty = true; };
+  fit(); new ResizeObserver(fit).observe(canvas); io.observe(canvas); canvas._view = v; views.push(v); return v;
+}
+function paint(v) {
+  if (v.w <= 0 || v.h <= 0) return;
+  const c = v.ctx; c.setTransform(v.dpr, 0, 0, v.dpr, 0, 0); c.fillStyle = BG; c.fillRect(0, 0, v.w, v.h);
+  try { v.draw(c, Math.max(0, clock - v.t0), v); } catch (e) { console.error(e); }
+}
+function tick(now) {
+  if (lastNow == null) lastNow = now; const dt = Math.min(0.1, (now - lastNow) / 1000); lastNow = now;
+  if (!S.paused) clock += dt * S.speed;
+  for (const v of views) if ((v.visible || v.alwaysOn) && (!S.paused || v.dirty)) { paint(v); v.dirty = false; }
+  requestAnimationFrame(tick);
+}
+const repaintAll = () => views.forEach(v => { v.dirty = true; });
+
+// ------------------------------------------------------------ drawing Kai
+function kai(ctx, f, t, view, opt = {}) {
+  const T = tq(t), n = drawingNo(t);
+  const style = Object.assign({hair: S.hair, ref: S.ref, bg: BG, time: T}, opt.style || {});
+  if (S.onion && !opt.noOnion) {
+    for (const k of [3, 2, 1]) {
+      const tp = T - k * 2 / 30; if (tp < 0) continue;
+      ctx.save(); ctx.globalAlpha = 0.12 + 0.08 * (3 - k);
+      K.draw(ctx, f(tp), view, Object.assign({}, style, {ink: '#6EC1FF', face: null, shadow: false, gap: 0, hair: 'none', props: null, extras: null, smear: false, ref: false, reveal: null, handShape: null}), n - k);
+      ctx.restore();
+    }
+  }
+  const pose = f(T);
+  const dyn = opt.noDyn ? null : K.dynamics(f, T);
+  if (dyn && opt.squash) dyn.squash *= opt.squash;
+  return K.draw(ctx, pose, view, style, n, dyn);
+}
+function ground(ctx, v, gy, speedPx, t, x0 = 12, x1 = null) {
+  ctx.save(); ctx.strokeStyle = LINE; ctx.lineCap = 'round'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x0, gy + 2); ctx.quadraticCurveTo(v.w / 2, gy + 3.5, (x1 || v.w - 12), gy + 1.5); ctx.stroke();
+  if (speedPx) { const sp = 44, off = (t * speedPx) % sp; ctx.strokeStyle = '#3A3F4A';
+    for (let x = v.w - off; x > -sp; x -= sp) { ctx.beginPath(); ctx.moveTo(x, gy + 11); ctx.lineTo(x - 13, gy + 11); ctx.stroke(); } }
+  ctx.restore();
+}
+const talkAt = t => { const syl = Math.max(0, Math.sin(t * 15.5)) * (0.55 + 0.45 * Math.sin(t * 2.7 + 1)); const pause = Math.sin(t * 0.9) > 0.75 ? 0 : 1; return clamp(syl * pause, 0, 1); };
+function viewYaw(def) { return S.angle == null ? def : S.angle; }
+function hand(pose, sd) { return K.get(pose, K.I[sd + 'Wrist']); }
+function extension(pose, sd) { const sh = K.get(pose, K.I[sd + 'Shoulder']), w = hand(pose, sd); return Math.hypot(w[0] - sh[0], w[1] - sh[1], w[2] - sh[2]) / (K.bone[K.I[sd + 'Elbow']] + K.bone[K.I[sd + 'Wrist']]); }
+const norm3 = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+
+// ------------------------------------------------------------ hand-drawn props
+function boil(seed, k, a) { const x = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return (x - Math.floor(x) - 0.5) * 2 * a; }
+function sketchPoly(ctx, pts, close, n) { ctx.beginPath(); pts.forEach((p, i) => { const x = p[0] + boil(n, i * 2, 0.8), y = p[1] + boil(n, i * 2 + 1, 0.8); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); if (close) ctx.closePath(); }
+/* A box as a real cube in figure space (so it turns with the view), hand-drawn. */
+function cubeDraw(ctx, view, C, b, o = {}) {
+  const yaw = view.yaw * Math.PI / 180, cam = [-Math.sin(yaw), 0, Math.cos(yaw)];
+  const ax = o.axes || [[1, 0, 0], [0, 1, 0], [0, 0, 1]], h = b / 2, sy = o.squash || 1, rot = o.rot || 0;
+  const rotv = v => { if (!rot) return v; const c = Math.cos(rot), s = Math.sin(rot); // spin about the box's x axis
+    return [v[0], v[1] * c - v[2] * s, v[1] * s + v[2] * c]; };
+  const corner = (i, j, k) => { const l = rotv([i * h, j * h * sy, k * h]); const bottom = o.squash ? (1 - sy) * h : 0;
+    return [C[0] + ax[0][0] * l[0] + ax[1][0] * l[1] + ax[2][0] * l[2], C[1] + ax[0][1] * l[0] + ax[1][1] * l[1] + ax[2][1] * l[2] - bottom, C[2] + ax[0][2] * l[0] + ax[1][2] * l[1] + ax[2][2] * l[2]]; };
+  const faces = [
+    {n: [1, 0, 0], c: [[1, -1, -1], [1, 1, -1], [1, 1, 1], [1, -1, 1]]}, {n: [-1, 0, 0], c: [[-1, -1, 1], [-1, 1, 1], [-1, 1, -1], [-1, -1, -1]]},
+    {n: [0, 1, 0], c: [[-1, 1, -1], [-1, 1, 1], [1, 1, 1], [1, 1, -1]]}, {n: [0, -1, 0], c: [[-1, -1, 1], [-1, -1, -1], [1, -1, -1], [1, -1, 1]]},
+    {n: [0, 0, 1], c: [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]]}, {n: [0, 0, -1], c: [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]]},
+  ];
+  const n = o.seed || 0, sc = view.s;
+  ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const vis = [];
+  for (const f of faces) {
+    const rn = rotv(f.n), wn = [ax[0][0] * rn[0] + ax[1][0] * rn[1] + ax[2][0] * rn[2], ax[0][1] * rn[0] + ax[1][1] * rn[1] + ax[2][1] * rn[2], ax[0][2] * rn[0] + ax[1][2] * rn[1] + ax[2][2] * rn[2]];
+    const d = wn[0] * cam[0] + wn[1] * cam[1] + wn[2] * cam[2];
+    if (d > 0.02) vis.push({f, d, up: wn[1]});
+  }
+  vis.sort((a, b) => a.d - b.d);
+  let front = null;
+  for (const v of vis) {
+    const pts = v.f.c.map(q => K.P3(view, corner(...q)));
+    ctx.globalAlpha = o.alpha == null ? 1 : o.alpha;
+    ctx.fillStyle = v.up > 0.5 ? '#2A2E36' : v.d > 0.6 ? '#242830' : '#1F2229';
+    sketchPoly(ctx, pts, true, n); ctx.fill();
+    ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.6, sc * 1.05); sketchPoly(ctx, pts, true, n + 3); ctx.stroke();
+    if (!front || v.d > front.d) front = {d: v.d, pts, up: v.up};
+  }
+  if (o.label && front && front.up < 0.5) {
+    const cx = front.pts.reduce((a, p) => a + p[0], 0) / 4, cy = front.pts.reduce((a, p) => a + p[1], 0) / 4;
+    const lay = K.penText(pen, o.label, {x: 0, y: 0, size: b * sc * 0.34}); const w = lay.box.x1 - lay.box.x0;
+    const lay2 = K.penText(pen, o.label, {x: cx - w / 2, y: cy + b * sc * 0.17, size: b * sc * 0.34});
+    ctx.globalAlpha = (o.alpha == null ? 1 : o.alpha) * clamp(front.d * 1.6, 0, 1);
+    K.penInk(ctx, lay2, 99, {color: o.color || ACC, width: Math.max(2, sc * 1.25), seed: n});
+  }
+  ctx.restore();
+}
+function shadowAt(ctx, view, C, w, a = 0.28) { const g = K.P3(view, [C[0], 0, C[2]]); ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(g[0], g[1] + 2, w * view.s * 0.62, w * view.s * 0.1, 0, 0, 7); ctx.fill(); ctx.restore(); }
+
+// ------------------------------------------------------------ the hero: pencil intro
+function buildHero() {
+  const IEND = K.intro(0).end;
+  const tr = K.track([{move: 'idle', from: 0.3, rate: 0, dur: IEND + 0.55, fade: 0}, {move: 'wave', fade: 0.35}, {move: 'jump_joy', fade: 0.3}, {move: 'idle', from: 1, fade: 0.45, dur: 3.2}]);
+  const segs = tr.segments, tJ = segs[2].t0;
+  const faces = [[0, 'neutral'], [IEND + 0.06, 'surprised', 0.1], [IEND + 0.6, 'joy', 0.2], [tJ - 0.1, 'excited', 0.15], [tJ + 1.5, 'happy', 0.3]];
+  const cyc = tr.duration + 0.4;
+  const v = makeView($('hero'), (ctx, t, v) => {
+    const u = t % cyc, s = v.h * 0.6 / 175, gy = v.h * 0.86;
+    const view = {x: v.w * 0.42, y: gy, s, yaw: viewYaw(24)};
+    ground(ctx, v, gy, 0, u, v.w * 0.08, v.w * 0.92);
+    const I0 = K.intro(u), alive = u - IEND;
+    const squash = alive > 0 && alive < 0.8 ? 1 - 0.17 * Math.exp(-alive * 5.5) * Math.cos(alive * 24) : 1;
+    const drawing = I0.phase === 'in' || I0.phase === 'draw';
+    const face = K.faceAt(faces, u, {blink: alive > 0.25});
+    const o = kai(ctx, tr, u, view, {noDyn: drawing, noOnion: drawing, squash, style: {reveal: drawing || I0.phase === 'out' ? I0.reveal : null, face}});
+    if (I0.phase !== 'gone') K.introPencil(ctx, I0, o.pen || [view.x, view.y - 170 * s], {s: s * 1.15, penUp: o.penUp, time: u, offscreen: [v.w + 40, -60]});
+    $('heroCap').textContent = I0.phase === 'gone' ? 'alive · wave → jump for joy' : 'the pencil draws Kai';
+    if (u < 0.05 && v.fresh) v.fresh = false;
+  }, {alwaysOn: true});
+  $('redraw').addEventListener('click', () => { v.t0 = clock; v.dirty = true; if (S.paused) setPaused(false); });
+}
+
+// ------------------------------------------------------------ faces
+function buildFaces() {
+  const names = Object.keys(K.EXPR);
+  const st = {cur: 'happy', prev: 'neutral', since: 0, auto: true, lastAuto: 0, idx: 1};
+  const chips = $('chips');
+  names.forEach(nm => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = nm; b.setAttribute('aria-pressed', nm === st.cur ? 'true' : 'false');
+    b.addEventListener('click', () => { st.auto = false; setFace(nm); }); chips.appendChild(b); });
+  function setFace(nm) { st.prev = currentFace(); st.cur = nm; st.since = clock; [...chips.children].forEach(c => c.setAttribute('aria-pressed', c.textContent === nm ? 'true' : 'false')); }
+  function currentFace() { return K.faceMix(st.prev, st.cur, smooth((clock - st.since) / 0.28)); }
+  const f = (t, out) => K.sample('idle', t, {}, out);
+  makeView($('faceCanvas'), (ctx, t, v) => {
+    if (st.auto && clock - st.lastAuto > 1.9) { st.lastAuto = clock; st.idx = (st.idx + 1) % names.length; setFace(names[st.idx]); }
+    const s = v.h / 82, view = {x: v.w * 0.5, y: v.h * 0.36 + 162 * s, s, yaw: viewYaw(18)};
+    const fc = currentFace(); fc.blink = K.blinkAt(t * 1.1 + 3);
+    if (fc.gaze[0] === 0 && fc.gaze[1] === 0) fc.gaze = [Math.sin(t * 0.7) * 0.35, Math.sin(t * 0.43) * 0.2];
+    kai(ctx, f, t, view, {noOnion: true, style: {face: fc, talk: $('talk').checked ? talkAt(t) : 0, shadow: false}});
+  });
+}
+
+// ------------------------------------------------------------ scene: writes, then points
+function buildWrite() {
+  const words = ['+20!', 'v4', '#1', '75%'];
+  const tr = K.track([{move: 'idle', from: 1, dur: 0.5, fade: 0}, {move: 'write', from: 0.3, dur: 2.9, fade: 0.35}, {move: 'point', from: 0.25, dur: 1.6, fade: 0.4}, {move: 'idle', from: 2, dur: 1.5, fade: 0.45}]);
+  const sg = tr.segments, cyc = tr.duration, tW0 = sg[1].t0, tP0 = sg[2].t0;
+  let cache = {};
+  makeView($('scWrite'), (ctx, t, v) => {
+    const k = Math.floor(t / cyc), u = t - k * cyc, word = words[k % words.length];
+    const s = v.h * 0.66 / 175, gy = v.h * 0.92, view = {x: v.w * 0.3, y: gy, s, yaw: viewYaw(122)};
+    const key = word + v.w + 'x' + v.h + view.yaw;
+    if (cache.key !== key) {
+      // place the word in front of the writing shoulder, clear of the head
+      const p0 = tr(tW0 + 0.4), sh = K.get(p0, K.I.rShoulder);
+      const c3 = [sh[0] - 24, sh[1] - 12, sh[2] + 30], cs = K.P3(view, c3);
+      const size = 19 * s, lay0 = K.penText(pen, word, {size}), w = lay0.box.x1 - lay0.box.x0;
+      const lay = K.penText(pen, word, {x: cs[0] - w / 2, y: cs[1] + size / 2, size, speed: 175 * s, t0: tW0 + 0.45, lift: 0.08});
+      const mid = [(lay.box.x0 + lay.box.x1) / 2, (lay.box.y0 + lay.box.y1) / 2];
+      cache = {key, lay, boardD: cs[2] / s, mid, mid3: K.unproject(view, mid[0], mid[1], cs[2] / s)};
+    }
+    const {lay, boardD, mid3} = cache, T1 = lay.end;
+    const f = (tt, out) => {
+      const p = tr(tt, out), pn = K.penAt(lay, tt);
+      const w = smooth((tt - (lay.t0 - 0.3)) / 0.3) * (1 - smooth((tt - (T1 + 0.1)) / 0.3));
+      if (w > 0) { const tg = K.unproject(view, pn.x, pn.y, boardD + (pn.down ? 0 : 2.2)); K.writeAt(p, 'r', tg, w, 19, [-0.35, -1, -0.25]); K.lookAt(p, tg, 0.6 * w); }
+      // then aim the pencil at the word
+      const wp = smooth((tt - (tP0 + 0.25)) / 0.45) * (1 - smooth((tt - (tP0 + 1.7)) / 0.4));
+      if (wp > 0) { const sh = K.get(p, K.I.rShoulder), d = norm3([mid3[0] - sh[0], mid3[1] - sh[1], mid3[2] - sh[2]]);
+        K.reach(p, 'r', [sh[0] + d[0] * 45, sh[1] + d[1] * 45, sh[2] + d[2] * 45], {weight: wp}); K.lookAt(p, mid3, 0.7 * wp); }
+      return p;
+    };
+    ground(ctx, v, gy, 0, u, v.w * 0.04, v.w * 0.62);
+    const fade = 1 - smooth((u - (cyc - 0.7)) / 0.5);
+    ctx.save(); ctx.globalAlpha = fade; K.penInk(ctx, lay, tq(u), {color: ACC, width: Math.max(3, 3.4 * s), seed: k}); ctx.restore();
+    const T = tq(u), pn = K.penAt(lay, T);
+    const writing = T > lay.t0 - 0.02 && T < T1 + 0.02;
+    const face = K.faceAt([[0, 'neutral'], [lay.t0 - 0.2, 'focused'], [T1 + 0.2, 'proud', 0.25], [tP0 + 1.9, 'happy', 0.3]], u);
+    kai(ctx, f, u, view, {style: {face, props: [{type: 'pencil', hand: 'r', tip: writing ? [pn.x, pn.y] : null}]}});
+  });
+}
+
+// ------------------------------------------------------------ scene: lift, carry, set down
+function buildBox() {
+  const tr = K.track([{move: 'idle', from: 0.5, dur: 0.6, fade: 0}, {move: 'pick_up', fade: 0.3}, {move: 'carry', dur: 1.95, fade: 0.35}, {move: 'pick_up', reverse: true, fade: 0.35}, {move: 'cheer', fade: 0.3}, {move: 'idle', from: 1, dur: 1.4, fade: 0.4}]);
+  const sg = tr.segments, cyc = tr.duration, B = 40, TG = 0.8, durP = K.info('pick_up').dur;
+  const tGrab = sg[1].t0 + TG, tRel = sg[3].t0 + durP - TG;
+  const mid = p => { const l = hand(p, 'l'), r = hand(p, 'r'); return [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2]; };
+  const FWD = 11; // box centre sits ahead of the hands' recorded grip (the recorded box was smaller)
+  const mg = mid(tr(tGrab)), off = [0, B / 2 - mg[1], FWD];
+  const C0 = [mg[0], B / 2, mg[2] + FWD], mr = mid(tr(tRel)), C1 = [mr[0] + off[0], B / 2, mr[2] + off[2]];
+  const held = t => t >= tGrab && t <= tRel;
+  const boxC = (t, base) => { if (t < tGrab) return C0; if (t > tRel) return C1; const m = mid(base); return [m[0] + off[0], m[1] + off[1], m[2] + off[2]]; };
+  const f = (t, out) => {
+    const p = tr(t, out);
+    const w = smooth((t - (tGrab - 0.18)) / 0.18) * (1 - smooth((t - tRel) / 0.18));
+    if (w > 0) { const C = boxC(clamp(t, tGrab, tRel), p), m = mid(p);
+      K.reach(p, 'l', [C[0] + B / 2 + 2.5, m[1], C[2]], {weight: w}); K.reach(p, 'r', [C[0] - B / 2 - 2.5, m[1], C[2]], {weight: w}); }
+    return p;
+  };
+  makeView($('scBox'), (ctx, t, v) => {
+    const u = t % cyc, s = v.h * 0.56 / 175, gy = v.h * 0.9, view = {x: v.w * 0.2, y: gy, s, yaw: viewYaw(62)};
+    ground(ctx, v, gy, 0, u);
+    const T = tq(u), base = tr(T), C = boxC(T, base);
+    shadowAt(ctx, view, C, B, 0.3 * (C[1] < B ? 1 : 0.6));
+    const z = K.P3(view, C)[2];
+    const face = K.faceAt([[0, 'neutral'], [sg[1].t0 + 0.3, 'focused'], [sg[2].t0 + 0.2, 'happy'], [sg[3].t0 + 0.4, 'focused'], [sg[4].t0, 'joy'], [sg[5].t0 + 0.3, 'proud', 0.3]], u);
+    kai(ctx, f, u, view, {style: {face, extras: [{z, draw: c => cubeDraw(c, view, C, B, {label: 'v4', seed: drawingNo(u)})}]}});
+  });
+}
+
+// ------------------------------------------------------------ scene: toss onto a stack
+function buildToss() {
+  const tr = K.track([{move: 'toss', from: 0, rate: 0, dur: 0.7, fade: 0}, {move: 'toss', fade: 0}, {move: 'cheer', fade: 0.3}, {move: 'idle', from: 1.5, dur: 1.4, fade: 0.4}]);
+  const sg = tr.segments, cyc = tr.duration + 0.3, B = 38, TR = 0.9, tRel = sg[1].t0 + TR, FLY = 0.62, g = 980;
+  const mid = p => { const l = hand(p, 'l'), r = hand(p, 'r'); return [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2]; };
+  const stackX = 0, stackZ = 150, top = [stackX, B * 2 + B / 2, stackZ];
+  const Cr = mid(tr(tRel));
+  const vel = [(top[0] - Cr[0]) / FLY, (top[1] - Cr[1] + 0.5 * g * FLY * FLY) / FLY, (top[2] - Cr[2]) / FLY];
+  const boxAt = (t, base) => {
+    if (t <= tRel) { const m = mid(base); return {C: m, rot: 0, sq: 1, held: true}; }
+    const tau = t - tRel;
+    if (tau < FLY) return {C: [Cr[0] + vel[0] * tau, Cr[1] + vel[1] * tau - 0.5 * g * tau * tau, Cr[2] + vel[2] * tau], rot: -Math.PI * 2 * smooth(tau / FLY), sq: 1};
+    const land = tau - FLY; return {C: top, rot: 0, sq: land < 0.3 ? 1 - 0.18 * Math.exp(-land * 9) * Math.cos(land * 22) : 1, landed: true};
+  };
+  const f = (t, out) => {
+    const p = tr(t, out); const w = 1 - smooth((t - tRel) / 0.12);
+    if (w > 0) { const m = mid(p); K.reach(p, 'l', [m[0] + B / 2 + 2, m[1], m[2]], {weight: w}); K.reach(p, 'r', [m[0] - B / 2 - 2, m[1], m[2]], {weight: w}); }
+    return p;
+  };
+  makeView($('scToss'), (ctx, t, v) => {
+    const u = t % cyc, s = v.h * 0.5 / 175, gy = v.h * 0.9, view = {x: v.w * 0.2, y: gy, s, yaw: viewYaw(60)};
+    ground(ctx, v, gy, 0, u);
+    const T = tq(u), base = tr(T), bx = boxAt(T, base);
+    const appear = smooth(u / 0.25), gone = 1 - smooth((u - (cyc - 0.45)) / 0.35);
+    // the stack
+    for (let i = 0; i < 2; i++) { const C = [stackX, B / 2 + i * B, stackZ]; if (!i) shadowAt(ctx, view, C, B); cubeDraw(ctx, view, C, B, {seed: 40 + i, label: i ? '' : 'v3'}); }
+    if (!bx.held && !bx.landed) shadowAt(ctx, view, bx.C, B * 0.8, 0.18);
+    const z = K.P3(view, bx.C)[2];
+    const face = K.faceAt([[0, 'focused'], [tRel - 0.05, 'excited', 0.1], [sg[2].t0 + 0.2, 'joy'], [sg[3].t0 + 0.4, 'proud', 0.3]], u);
+    kai(ctx, f, u, view, {style: {face, extras: [{z: bx.landed ? -1e9 : z, draw: c => cubeDraw(c, view, bx.C, B * appear, {label: 'v4', seed: 9, rot: bx.rot, squash: bx.sq, alpha: gone})}]}});
+    if (bx.landed) { /* drawn above: keep the landed box on the stack in front of the scenery */ }
+  });
+}
+
+// ------------------------------------------------------------ scene: point, then think
+function buildPoint() {
+  const tr = K.track([{move: 'idle', from: 0.5, dur: 0.6, fade: 0}, {move: 'point', mirror: true, fade: 0.35}, {move: 'idle', from: 2, dur: 2.9, fade: 0.45}]);
+  const sg = tr.segments, cyc = tr.duration, tP = sg[1].t0, tT = sg[2].t0;
+  makeView($('scPoint'), (ctx, t, v) => {
+    const u = t % cyc, s = v.h * 0.6 / 175, gy = v.h * 0.9, view = {x: v.w * 0.27, y: gy, s, yaw: viewYaw(34)};
+    // the card drifts a little so the aim visibly tracks it
+    const cw = Math.min(v.w * 0.34, 230), ch = cw * 0.62, cx = v.w * 0.74 + Math.sin(t * 0.5) * v.w * 0.03, cy = v.h * 0.36 + Math.cos(t * 0.37) * v.h * 0.06;
+    drawCard(ctx, cx, cy, cw, ch, drawingNo(u));
+    const shD = K.P3(view, K.get(tr(tP + 1), K.I.lShoulder))[2] / s;
+    const target = K.unproject(view, cx - cw * 0.5, cy, shD);
+    const f = (tt, out) => {
+      const p = tr(tt, out);
+      if (tt >= tP && tt < tT + 0.5) { const e = extension(p, 'l'), w = smooth((e - 0.62) / 0.22) * (1 - smooth((tt - tT) / 0.45));
+        if (w > 0) { const sh = K.get(p, K.I.lShoulder), d = norm3([target[0] - sh[0], target[1] - sh[1], target[2] - sh[2]]), L = e * 55;
+          K.reach(p, 'l', [sh[0] + d[0] * L, sh[1] + d[1] * L, sh[2] + d[2] * L], {weight: w}); K.lookAt(p, target, 0.8 * w); } }
+      const wc = smooth((tt - (tT + 0.35)) / 0.45) * (1 - smooth((tt - (cyc - 0.55)) / 0.45));
+      if (wc > 0) { K.chin(p, 'r', wc); K.lookAt(p, target, 0.35 * wc); }
+      return p;
+    };
+    ground(ctx, v, gy, 0, u, 12, v.w * 0.56);
+    const pose = f(tq(u)), pointing = u > tP + 0.3 && u < tT + 0.2 && extension(pose, 'l') > 0.74;
+    const face = K.faceAt([[0, 'neutral'], [tP + 0.4, 'happy', 0.2], [tT + 0.3, 'thinking', 0.3]], u);
+    if (u > tP + 0.4 && u < tT) face.gaze = [0.65, 0.1];
+    kai(ctx, f, u, view, {style: {face, handShape: pointing ? {l: 'point'} : null}});
+  });
+}
+function drawCard(ctx, cx, cy, w, h, n) {
+  ctx.save(); ctx.translate(cx, cy);
+  const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]];
+  ctx.fillStyle = '#1F2229'; sketchPoly(ctx, pts, true, n); ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.lineJoin = 'round'; sketchPoly(ctx, pts, true, n + 1); ctx.stroke();
+  const lay = K.penText(pen, 'Eleven v4', {x: -w * 0.4, y: -h * 0.08, size: h * 0.2});
+  K.penInk(ctx, lay, 99, {color: INK, width: Math.max(2, h * 0.035), seed: n});
+  ctx.fillStyle = ACC; ctx.globalAlpha = 0.9; ctx.fillRect(-w * 0.4, h * 0.12, w * 0.5, h * 0.07); ctx.fillStyle = '#6E727C'; ctx.fillRect(-w * 0.4, h * 0.27, w * 0.68, h * 0.05);
+  ctx.restore();
+}
+
+// ------------------------------------------------------------ move library
+const GROUPS = ['Stand & move', 'Gestures', 'Big moments', 'Hands on', 'Dance'];
+const MOVE_FACE = {
+  idle: [[0, 'neutral']], walk: [[0, 'happy']], walk_happy: [[0, 'joy']], run: [[0, 'excited']], sneak: [[0, 'smug']], mope: [[0, 'sad']],
+  carry: [[0, 'focused']], push: [[0, 'angry']], hop: [[0, 'happy'], [0.45, 'joy']], jump_joy: [[0, 'excited']], leap: [[0, 'happy'], [0.45, 'excited']],
+  wave: [[0, 'happy']], wave_big: [[0, 'joy']], point: [[0, 'neutral'], [0.55, 'happy']], point_up: [[0, 'neutral'], [0.5, 'excited']],
+  point_lean: [[0, 'neutral'], [0.7, 'smug']], shrug: [[0, 'neutral'], [0.45, 'skeptical']], explain: [[0, 'happy']], explain_big: [[0, 'excited']],
+  clap: [[0, 'joy']], cheer: [[0, 'happy'], [0.25, 'excited']], surprised: [[0, 'neutral'], [0.22, 'shocked', 0.08], [0.95, 'surprised', 0.3]],
+  sad: [[0, 'sad'], [0.8, 'cry']], bow: [[0, 'happy'], [0.9, 'proud']], peekaboo: [[0, 'neutral'], [0.5, 'sleepy'], [1.95, 'joy', 0.1]],
+  high_five: [[0, 'happy'], [0.45, 'excited']], write: [[0, 'focused']], pick_up: [[0, 'neutral'], [0.5, 'focused'], [1.4, 'proud']],
+  toss: [[0, 'focused'], [0.9, 'excited']], charleston: [[0, 'joy']], macarena: [[0, 'happy']],
+};
+const TALK = {explain: 1, explain_big: 0.85};
+const POINT_HAND = {point: 'r', point_up: 'r', point_lean: 'r'};
+const fnCache = {};
+function moveFn(name) {
+  if (fnCache[name]) return fnCache[name];
+  const m = K.info(name); let fn;
+  if (m.loop) {
+    fn = (t, out) => { const p = K.sample(name, t, {}, out), k = t * K.fps / m.n; return K.place(p, p.p[0] - k * m.travel[0], p.p[2] - k * m.travel[1]); };
+  } else {
+    let cx = 0, cz = 0; const tmp = K.newPose(); for (let i = 0; i < m.n; i++) { K.sample(name, i / K.fps, {}, tmp); cx += tmp.p[0] / m.n; cz += tmp.p[2] / m.n; }
+    const cyc = m.dur + 1.0, A = K.newPose(), Bp = K.newPose();
+    fn = (t, out = K.newPose()) => {
+      const u = ((t % cyc) + cyc) % cyc; K.sample(name, Math.min(u, m.dur), {}, out);
+      if (u < 0.3 && t >= cyc) { K.sample(name, m.dur, {}, A); K.mix(A, out, smooth(u / 0.3), Bp); K.copyPose(Bp, out); }
+      for (let j = 0; j < K.J; j++) { out.p[j * 3] -= cx; out.p[j * 3 + 2] -= cz; }
+      return out;
+    };
+    fn.cyc = cyc;
+  }
+  return (fnCache[name] = fn);
+}
+function drawMove(ctx, t, v, name, o = {}) {
+  const m = K.info(name), f = moveFn(name);
+  const s = (o.s || v.h * 0.6 / 175), gy = o.gy || v.h * 0.88, view = {x: o.x || v.w / 2, y: gy, s, yaw: viewYaw(m.view)};
+  ground(ctx, v, gy, m.loop && m.speed > 20 ? m.speed * s * Math.abs(Math.sin(view.yaw * Math.PI / 180)) : 0, t);
+  const u = m.loop ? t % m.dur : t % f.cyc;
+  const face = K.faceAt(MOVE_FACE[name] || [[0, 'neutral']], m.loop ? t : Math.min(u, m.dur), {seed: hashStr(name) % 7});
+  const talk = TALK[name] ? talkAt(t) * TALK[name] : 0;
+  let handShape = null; const ph = POINT_HAND[name];
+  if (ph && extension(f(tq(t)), ph) > 0.8) handShape = {[ph]: 'point'};
+  return kai(ctx, f, t, view, {style: {face, talk, handShape}, noOnion: o.noOnion});
+}
+function buildLibrary() {
+  const host = $('library'), moves = K.moves();
+  for (const g of GROUPS) {
+    const names = Object.keys(moves).filter(n => moves[n].group === g); if (!names.length) continue;
+    const head = document.createElement('div'); head.className = 'group-title';
+    head.innerHTML = `<h3></h3><span></span>`; head.querySelector('h3').textContent = g; head.querySelector('span').textContent = names.length + ' moves'; host.appendChild(head);
+    const grid = document.createElement('div'); grid.className = 'grid'; host.appendChild(grid);
+    for (const nm of names) {
+      const m = moves[nm], card = document.createElement('article'); card.className = 'card';
+      card.innerHTML = `<div class="stage"><canvas></canvas></div><div class="meta"><div class="row"><h3></h3><span class="tag"></span></div><p class="desc"></p><div class="row"><span class="tag src"></span><button class="frames" type="button">Frames</button></div></div>`;
+      card.querySelector('h3').textContent = m.label;
+      const tg = card.querySelector('.tag'); tg.textContent = m.loop ? 'loop · ' + m.dur.toFixed(2) + ' s' : m.dur.toFixed(2) + ' s'; if (m.loop) tg.classList.add('loop');
+      card.querySelector('.desc').textContent = m.desc;
+      card.querySelector('.src').textContent = 'CMU ' + m.clip;
+      const cv = card.querySelector('canvas'); cv.setAttribute('aria-label', 'Kai: ' + m.label);
+      card.querySelector('.frames').addEventListener('click', () => openViewer(nm));
+      grid.appendChild(card);
+      makeView(cv, (ctx, t, v) => drawMove(ctx, t + (hashStr(nm) % 17) * 0.13, v, nm));
+    }
+  }
+}
+
+// ------------------------------------------------------------ frame viewer
+const VW = {name: null, i: 0, n: 1, playing: false, last: 0};
+let vBig = null;
+function openViewer(name) {
+  const m = K.info(name), f = moveFn(name);
+  VW.name = name; VW.n = Math.max(2, Math.round((m.loop ? m.dur : m.dur) * 15) + (m.loop ? 0 : 1)); VW.i = 0; VW.playing = false;
+  $('vTitle').textContent = m.label + ' · frame by frame'; $('vRange').max = VW.n - 1; $('vRange').value = 0; $('vPlay').textContent = 'Play';
+  $('viewer').hidden = false; document.body.style.overflow = 'hidden';
+  if (!vBig) vBig = makeView($('vCanvas'), (ctx, t, v) => viewerDraw(ctx, v), {alwaysOn: true});
+  requestAnimationFrame(() => { vBig.canvas.dispatchEvent(new Event('resize')); drawStrip(); vBig.dirty = true; updateLabel(); });
+  $('vClose').focus();
+}
+function closeViewer() { $('viewer').hidden = true; document.body.style.overflow = ''; VW.playing = false; }
+function viewerT(i) { return i / 15; }
+function viewerDraw(ctx, v) {
+  if (!VW.name) return;
+  if (VW.playing && clock - VW.last >= 1 / 15) { VW.last = clock; VW.i = (VW.i + 1) % VW.n; $('vRange').value = VW.i; updateLabel(); }
+  const m = K.info(VW.name), f = moveFn(VW.name), t = viewerT(VW.i);
+  const s = v.h * 0.62 / 175, gy = v.h * 0.88, view = {x: v.w / 2, y: gy, s, yaw: viewYaw(m.view)};
+  ground(ctx, v, gy, 0, 0);
+  if (S.onion) for (const k of [2, 1]) { if (VW.i - k < 0) continue; ctx.save(); ctx.globalAlpha = 0.14 + 0.1 * (2 - k);
+    K.draw(ctx, f(viewerT(VW.i - k)), view, {ink: '#6EC1FF', face: null, shadow: false, gap: 0, hair: 'none', bg: BG}, VW.i - k); ctx.restore(); }
+  const face = K.faceAt(MOVE_FACE[VW.name] || [[0, 'neutral']], t, {blink: false});
+  const ph = POINT_HAND[VW.name], pose = f(t);
+  K.draw(ctx, pose, view, {hair: S.hair, ref: S.ref, bg: BG, face, talk: TALK[VW.name] ? talkAt(t) : 0, handShape: ph && extension(pose, ph) > 0.8 ? {[ph]: 'point'} : null}, VW.i, K.dynamics(f, t));
+  ctx.fillStyle = '#6E727C'; ctx.font = '600 13px JetBrains Mono, monospace'; ctx.fillText('drawing ' + (VW.i + 1) + ' / ' + VW.n, 14, 22);
+}
+function drawStrip() {
+  const cv = $('vStrip'), m = K.info(VW.name), f = moveFn(VW.name), cw = 96, chh = 128, dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = VW.n * cw * dpr; cv.height = chh * dpr; cv.style.width = VW.n * cw + 'px'; cv.style.height = chh + 'px';
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = BG; ctx.fillRect(0, 0, VW.n * cw, chh);
+  for (let i = 0; i < VW.n; i++) {
+    const t = viewerT(i), s = chh * 0.6 / 175, view = {x: i * cw + cw / 2, y: chh * 0.88, s, yaw: viewYaw(m.view)};
+    ctx.save(); ctx.beginPath(); ctx.rect(i * cw, 0, cw, chh); ctx.clip();
+    ctx.strokeStyle = LINE; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(i * cw + cw - 0.5, 0); ctx.lineTo(i * cw + cw - 0.5, chh); ctx.stroke();
+    K.draw(ctx, f(t), view, {hair: S.hair, bg: BG, face: K.faceAt(MOVE_FACE[VW.name] || [[0, 'neutral']], t, {blink: false}), shadow: false, width: 4}, i);
+    if (i === VW.i) { ctx.strokeStyle = ACC; ctx.lineWidth = 3; ctx.strokeRect(i * cw + 1.5, 1.5, cw - 3, chh - 3); }
+    ctx.fillStyle = '#6E727C'; ctx.font = '11px JetBrains Mono, monospace'; ctx.fillText(String(i + 1), i * cw + 6, 14);
+    ctx.restore();
+  }
+}
+function updateLabel() { $('vfLabel').textContent = 'drawing ' + (VW.i + 1) + ' of ' + VW.n + ' · ' + viewerT(VW.i).toFixed(2) + ' s'; }
+function stepViewer(d) { VW.i = (VW.i + d + VW.n) % VW.n; $('vRange').value = VW.i; VW.playing = false; $('vPlay').textContent = 'Play'; updateLabel(); drawStrip(); if (vBig) vBig.dirty = true;
+  const wrap = $('vStripWrap'), x = VW.i * 96; if (x < wrap.scrollLeft || x + 96 > wrap.scrollLeft + wrap.clientWidth) wrap.scrollLeft = x - wrap.clientWidth / 2; }
+
+// ------------------------------------------------------------ controls
+function setPressed(ids, on) { ids.forEach(id => $(id).setAttribute('aria-pressed', id === on ? 'true' : 'false')); }
+function setPaused(p) { S.paused = p; setPressed(['sp05', 'sp1', 'spPause'], p ? 'spPause' : (S.speed === 0.5 ? 'sp05' : 'sp1')); repaintAll(); }
+function wire() {
+  $('lookSmooth').onclick = () => { S.look = 'smooth'; setPressed(['lookSmooth', 'lookTwos'], 'lookSmooth'); repaintAll(); };
+  $('lookTwos').onclick = () => { S.look = 'twos'; setPressed(['lookSmooth', 'lookTwos'], 'lookTwos'); repaintAll(); };
+  const ang = $('angle'), auto = $('angleAuto');
+  const syncAngle = () => { ang.disabled = auto.checked; S.angle = auto.checked ? null : +ang.value; $('angleVal').textContent = auto.checked ? 'auto' : ang.value + '°'; repaintAll(); if (VW.name && !$('viewer').hidden) drawStrip(); };
+  ang.oninput = syncAngle; auto.onchange = syncAngle;
+  $('hair').onchange = e => { S.hair = e.target.value; repaintAll(); if (VW.name && !$('viewer').hidden) drawStrip(); };
+  $('ref').onchange = e => { S.ref = e.target.checked; repaintAll(); };
+  $('onion').onchange = e => { S.onion = e.target.checked; repaintAll(); };
+  $('sp05').onclick = () => { S.speed = 0.5; setPaused(false); };
+  $('sp1').onclick = () => { S.speed = 1; setPaused(false); };
+  $('spPause').onclick = () => setPaused(!S.paused);
+  $('talk').onchange = repaintAll;
+  $('vClose').onclick = closeViewer;
+  $('viewer').addEventListener('click', e => { if (e.target === $('viewer')) closeViewer(); });
+  $('vPrev').onclick = () => stepViewer(-1); $('vNext').onclick = () => stepViewer(1);
+  $('vPlay').onclick = () => { VW.playing = !VW.playing; $('vPlay').textContent = VW.playing ? 'Pause' : 'Play'; if (S.paused) setPaused(false); };
+  $('vRange').oninput = e => { VW.i = +e.target.value; VW.playing = false; $('vPlay').textContent = 'Play'; updateLabel(); drawStrip(); if (vBig) vBig.dirty = true; };
+  $('vStrip').onclick = e => { const r = e.target.getBoundingClientRect(); VW.i = clamp(Math.floor((e.clientX - r.left) / 96), 0, VW.n - 1); stepViewer(0); };
+  document.addEventListener('keydown', e => {
+    if ($('viewer').hidden) return;
+    if (e.key === 'Escape') closeViewer(); else if (e.key === 'ArrowLeft') { stepViewer(-1); e.preventDefault(); } else if (e.key === 'ArrowRight') { stepViewer(1); e.preventDefault(); }
+    else if (e.key === ' ') { $('vPlay').click(); e.preventDefault(); }
+  });
+  if (S.paused) setPaused(true);
+}
+
+(async function boot() {
+  try {
+    const [lib, pf] = await Promise.all([fetch('library.json').then(r => r.json()), fetch('pen.json').then(r => r.json())]);
+    K.load(lib); pen = pf;
+    if (S.paused) clock = 4.2; // a resting frame for reduced motion
+    buildHero(); buildFaces(); buildWrite(); buildBox(); buildToss(); buildPoint(); buildLibrary(); wire();
+    requestAnimationFrame(tick);
+  } catch (e) {
+    console.error(e);
+    $('heroCap').textContent = 'Could not load the motion library. Reload the page to try again.';
+  }
+})();
+</script>

@@ -1,0 +1,90 @@
+# Stickman cast: motion library, faces, hair, interactions
+
+The character system that replaces the v2 outline rig (the user rejected v2's "hinged" limbs and
+pencil interaction). Code: `engine/stickman.js` (no dependencies; runs in the page and the render
+host). Preview page: `python3 -I bin/motion_preview.py <out>`, then publish `<out>/index.html`
+with `stickman.js`, `library.json` and `pen.json` as supporting files.
+
+## What the user asked for (Nov 29, 2026)
+- A **stickman** with a proper structure: round head, one spine line, smooth curved limbs (no hinges).
+- Motion **traced from real people, frame by frame**, "like old films" (rotoscoping). Prebuilt
+  motion was preferred over hand-made rigs.
+- An **expressive face**, small tidy **hair** ("tiny, better ones"), lively **body dynamics**.
+- **Perfect interactions**: pencil tip on the ink, hands on the box, the finger on its target.
+- **Intro:** a pencil comes in and draws the stickman, then he comes to life.
+
+## Motion library (`motion/`)
+- `library.json`: 31 moves retargeted onto one 175 cm skeleton, 30 fps, int16 mm, base64.
+  Built from `moves.json` (clip, in/out, loop, default view) by `bin/mocap.py build`.
+- Source: the CMU Graphics Lab Motion Capture Database (free for commercial use; see
+  `motion/LICENSES.md`). Fetch clips by id from the public mirror with `bin/mocap.py fetch`.
+- To add a move:
+  1. `fetch` the clip by id, then `import` the BVH into tracks (`.npz`).
+  2. `sheet` the tracks to pick the in/out points.
+  3. For loops, `loops` finds the best loop points.
+  4. Add the move to `moves.json` and run `build`.
+- Custom moves: ask the user for a phone video of the action. MediaPipe Pose landmarks can be
+  retargeted the same way (not built yet).
+
+Moves, with their CMU source clips (`moves.json` has the exact cuts):
+
+| Group | Moves (CMU clip) |
+|---|---|
+| Stand & move | idle 77_02, walk 136_20, walk_happy 142_08, run 09_01, sneak 120_08, mope 141_27, hop 83_48 |
+| Gestures | wave / wave_big 143_25, point / point_up / point_lean 80_14, shrug 141_21, explain 18_08, explain_big 138_11, high_five 141_22 |
+| Big moments | jump_joy / leap 142_20, clap 80_43, cheer 79_69, surprised 120_15, sad 79_71, bow 111_02, peekaboo 141_18 |
+| Hands on | carry 113_26, push 81_06, write 79_32 (chalkboard), pick_up 115_07, toss 124_12 |
+| Dance | charleston 93_03, macarena 143_35 |
+
+Loops carry `travel` and `speed` (cm/s): walk 105, happy walk 150, run 356, sneak 66.
+
+## API essentials (`window.Stickman`)
+- `load(lib)`, then `sample(move, t)`, which returns a pose: joint positions in cm, +Y up, facing +Z.
+- `track([{move, dur, from, rate, fade, turn, mirror, reverse}, ...])`: a time to pose function.
+  Moves cross-fade and the root carries on, so the figure never pops. Use `rate: 0` to hold a
+  frame and `reverse: true` to set something down.
+- `draw(ctx, pose, {x, y, s, yaw}, style, drawingNo, dyn)`: `yaw` 0 is front, 90 faces
+  screen-right, 180 is the back.
+  - Style keys: `face`, `talk` (0..1), `hair`, `handShape: {l|r: 'point'}`, `props`,
+    `extras`, `reveal`, `dashed`.
+  - `props`: `[{type: 'pencil'|'marker', hand, tip: [x, y]}]`.
+  - `extras`: `[{z, draw}]`, drawn depth-sorted with the limbs.
+  - Returns hand, finger, pen and marker-tip screen points.
+- `dynamics(poseFn, t)`: hair springs, squash and stretch, and speed-line trails. It is
+  stateless, so parallel render workers stay deterministic.
+- Faces: there are 17 presets in `EXPR`:
+  - neutral, happy, joy, excited, surprised, shocked, sad, cry, angry, thinking, skeptical,
+    smug, wink, nervous, focused (tongue out), sleepy, proud.
+  - `faceAt([[t, name, blendSec], ...], t)` returns the face at time t, with automatic blinks.
+  - `faceMix(a, b, w)` blends two faces.
+- Hair (`HAIR`): sprout (default, orange accent), spikes, swoop, curl, cowlick, none.
+- Interaction helpers:
+  - `writeAt(pose, 'r', target3D, w, 19, pole)` puts the pencil tip on the target.
+  - `reach(pose, side, target3D, {weight, pole})` is two-bone arm IK that keeps the recorded
+    elbow side.
+  - `chin(pose, side, w)` is the thinking pose.
+  - `lookAt(pose, target3D, w)`.
+  - `unproject(view, sx, sy, depth)` turns a screen point into a 3D target.
+- Pen writing: `penText(font, text, {x, y, size, speed, t0})`, `penAt(layout, t)` and
+  `penInk(ctx, layout, t)`. Use the single-line font `motion/pen-readability.json`
+  (EMS Readability, OFL).
+- Intro:
+  - `intro(t)` gives the phases: pencil in 0.45 s, draws 2.0 s, out 0.45 s.
+  - `draw(..., {reveal})` returns `out.pen`.
+  - `introPencil(ctx, I, out.pen, {s, penUp})` draws the pencil at the pen point.
+  - Wake him with a squash pop, then surprised → joy.
+
+## Rules for using the cast in a Short
+- Always draw Kai with this module; don't hand-animate limbs.
+- Pick the move that matches the beat. Cross-fade with `track`.
+- Correct contacts with IK: the box sides, the pencil tip, the pointing target.
+- Faces follow the voiceover's tags:
+  - [excited] → excited or joy
+  - [serious] → focused or flat
+  - [curious] → thinking
+  - "the catch" → skeptical or nervous
+- Talking lines drive `talk` from the voice envelope.
+- The pencil intro plays over the opening card, so frame 0 still shows the subject
+  (the hook rule).
+- Hand writing uses the pen font and a pencil prop pinned to the ink. Keep written words to
+  4–5 characters at arm's reach, or move Kai along.

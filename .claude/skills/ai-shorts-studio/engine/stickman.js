@@ -1,0 +1,890 @@
+/* Stickman: a hand-drawn stick figure driven by recorded human motion (mocap = the modern
+   rotoscope). Shared by engine.js (the Shorts) and the motion preview page.
+
+   Figure space: centimetres, +Y up, the figure faces +Z, its left is +X, feet on y = 0.
+   A pose is {p: Float32Array(J*3), hf: Float32Array(3)} (joint positions + head forward).
+   view = {x, y, s, yaw}: screen position of the figure origin, pixels per cm, and yaw in
+   degrees (0 = faces the camera, 90 = faces screen-right, -90 = screen-left, 180 = back).   */
+(function (G) {
+  'use strict';
+  const NAMES = ['root', 'lHip', 'lKnee', 'lAnkle', 'lToe', 'lToeTip', 'rHip', 'rKnee', 'rAnkle', 'rToe', 'rToeTip',
+    'spine', 'chest', 'neck', 'head', 'headTop', 'lShoulder', 'lElbow', 'lWrist', 'lFinger', 'lThumb',
+    'rShoulder', 'rElbow', 'rWrist', 'rFinger', 'rThumb'];
+  const J = NAMES.length, I = {};
+  NAMES.forEach((n, i) => { I[n] = i; });
+  let FPS = 30, PARENT = [], BONE = new Float32Array(J), LIB = null;
+  const MOVES = {};
+
+  // ------------------------------------------------------------------ data
+  function i16(s) {
+    const bin = atob(s), n = bin.length >> 1, out = new Int16Array(n);
+    for (let i = 0; i < n; i++) out[i] = ((bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8)) << 16) >> 16;
+    return out;
+  }
+  function load(lib) {
+    LIB = lib; FPS = lib.fps; PARENT = lib.parent;
+    NAMES.forEach((n, j) => { BONE[j] = j ? lib.bone[n] : 0; });
+    for (const [k, m] of Object.entries(lib.moves)) {
+      const q = i16(m.P), h = i16(m.hf), P = new Float32Array(q.length), H = new Float32Array(h.length);
+      for (let i = 0; i < q.length; i++) P[i] = q[i] / 10;
+      for (let i = 0; i < h.length; i++) H[i] = h[i] / 1000;
+      MOVES[k] = Object.assign({}, m, {P, H, name: k, dur: (m.loop ? m.n : m.n - 1) / FPS});
+      delete MOVES[k].hf;
+    }
+    return MOVES;
+  }
+  const newPose = () => ({p: new Float32Array(J * 3), hf: new Float32Array(3)});
+  const copyPose = (a, o = newPose()) => { o.p.set(a.p); o.hf.set(a.hf); return o; };
+  const get = (pose, j) => [pose.p[j * 3], pose.p[j * 3 + 1], pose.p[j * 3 + 2]];
+  const set = (pose, j, v) => { pose.p[j * 3] = v[0]; pose.p[j * 3 + 1] = v[1]; pose.p[j * 3 + 2] = v[2]; };
+
+  /* Pose of a move at time t (seconds). Loops repeat and keep travelling; one-shots hold their
+     last frame. o.rate scales playback speed. */
+  function sample(name, t, o = {}, out = newPose()) {
+    const m = MOVES[name]; if (!m) throw new Error('stickman: unknown move ' + name);
+    const n = m.n, P = m.P, H = m.H; let f = Math.max(0, t) * FPS * (o.rate || 1);
+    let k = 0, i0, i1, w;
+    if (m.loop) {
+      k = Math.floor(f / n); const u = f - k * n; i0 = Math.floor(u); w = u - i0; i1 = i0 + 1;
+    } else {
+      f = Math.min(f, n - 1); i0 = Math.min(Math.floor(f), n - 1); w = f - i0; i1 = Math.min(i0 + 1, n - 1);
+    }
+    const tx = m.travel[0], tz = m.travel[1];
+    for (let j = 0; j < J; j++) {
+      for (let c = 0; c < 3; c++) {
+        const a = P[(i0 * J + j) * 3 + c];
+        const b = i1 < n ? P[(i1 * J + j) * 3 + c] : P[j * 3 + c] + (c === 0 ? tx : c === 2 ? tz : 0);
+        out.p[j * 3 + c] = a + (b - a) * w + (m.loop ? (c === 0 ? k * tx : c === 2 ? k * tz : 0) : 0);
+      }
+    }
+    for (let c = 0; c < 3; c++) {
+      const a = H[i0 * 3 + c], b = i1 < n ? H[i1 * 3 + c] : H[c];
+      out.hf[c] = a + (b - a) * w;
+    }
+    return out;
+  }
+  /* Shift a pose so its root sits at (x, z) on the floor plane (keeps the height). */
+  function place(pose, x, z) {
+    const dx = x - pose.p[0], dz = z - pose.p[2];
+    for (let j = 0; j < J; j++) { pose.p[j * 3] += dx; pose.p[j * 3 + 2] += dz; }
+    return pose;
+  }
+  const MIR = NAMES.map(n => /^[lr][A-Z]/.test(n) ? I[(n[0] === 'l' ? 'r' : 'l') + n.slice(1)] : I[n]);
+  /* Mirror (left <-> right), then turn by deg about the vertical axis through the origin. */
+  function xform(pose, o = {}) {
+    if (o.mirror) {
+      const q = pose.p.slice();
+      for (let j = 0; j < J; j++) { const m = MIR[j]; pose.p[j * 3] = -q[m * 3]; pose.p[j * 3 + 1] = q[m * 3 + 1]; pose.p[j * 3 + 2] = q[m * 3 + 2]; }
+      pose.hf[0] = -pose.hf[0];
+    }
+    if (o.turn) {
+      const a = o.turn * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+      const rot = (arr, i) => { const x = arr[i], z = arr[i + 2]; arr[i] = x * c + z * s; arr[i + 2] = -x * s + z * c; };
+      for (let j = 0; j < J; j++) rot(pose.p, j * 3);
+      rot(pose.hf, 0);
+    }
+    if (o.x || o.z) for (let j = 0; j < J; j++) { pose.p[j * 3] += o.x || 0; pose.p[j * 3 + 2] += o.z || 0; }
+    return pose;
+  }
+  /* Turn the head towards a figure-space point (w = 0..1). */
+  function lookAt(pose, T, w = 1) {
+    const c = lerp3(get(pose, I.head), get(pose, I.headTop), 0.5), d = norm(sub(T, c));
+    const h = [pose.hf[0] + (d[0] - pose.hf[0]) * w, pose.hf[1] + (d[1] - pose.hf[1]) * w, pose.hf[2] + (d[2] - pose.hf[2]) * w];
+    const n = norm(h); pose.hf[0] = n[0]; pose.hf[1] = n[1]; pose.hf[2] = n[2];
+    return pose;
+  }
+  /* Root position (x, z) of a pose. */
+  const rootOf = pose => [pose.p[0], pose.p[2]];
+
+  /* A track strings moves together with cross-fades. Each segment carries on from where the
+     last one ended, so the figure never pops. seg: {move, dur, rate, from (s into the move),
+     fade (s), turn (deg), mirror, at: [x, z] (pins the root)}. Returns t -> pose. */
+  function track(segs, start = {x: 0, z: 0, turn: 0}) {
+    let t = 0, prev = null;
+    const S = segs.map(sg => {
+      const s = Object.assign({rate: 1, from: 0, fade: 0.3, turn: start.turn || 0}, sg);
+      if (s.dur == null) s.dur = (MOVES[s.move].dur - s.from) / (s.rate || 1);
+      s.t0 = t; s.t1 = t + s.dur; t = s.t1;
+      const p0 = xform(sample(s.move, clipT(s, 0)), {mirror: s.mirror, turn: s.turn});
+      let anchor;
+      if (s.at) anchor = s.at;
+      else if (prev) { const e = poseIn(prev, prev.dur); anchor = rootOf(e); }
+      else anchor = [start.x || 0, start.z || 0];
+      s.dx = anchor[0] - p0.p[0]; s.dz = anchor[1] - p0.p[2];
+      prev = s; return s;
+    });
+    function clipT(s, u) { const tt = s.from + u * s.rate; return s.reverse ? MOVES[s.move].dur - tt : tt; }
+    function poseIn(s, u, out) {
+      const p = sample(s.move, clipT(s, u), {}, out);
+      return xform(p, {mirror: s.mirror, turn: s.turn, x: s.dx, z: s.dz});
+    }
+    const A = newPose(), B = newPose();
+    const fn = (tt, out = newPose()) => {
+      tt = Math.max(0, Math.min(tt, t - 1e-6));
+      let i = S.findIndex(s => tt < s.t1); if (i < 0) i = S.length - 1;
+      const s = S[i], u = tt - s.t0;
+      if (i > 0 && u < s.fade) {
+        const pv = S[i - 1];
+        poseIn(pv, pv.dur + u, A); poseIn(s, u, B);
+        const w = u / s.fade, e = w * w * (3 - 2 * w);
+        return mix(A, B, e, out);
+      }
+      return copyPose(poseIn(s, u, B), out);
+    };
+    fn.duration = t; fn.segments = S;
+    return fn;
+  }
+  /* Blend two poses: root position lerp, every bone direction nlerp, canonical bone lengths. */
+  function mix(a, b, w, out = newPose(), mask) {
+    const pa = a.p, pb = b.p, po = out.p;
+    for (let c = 0; c < 3; c++) po[c] = pa[c] + (pb[c] - pa[c]) * w;
+    for (let j = 1; j < J; j++) {
+      const p = PARENT[j], ww = mask ? w * mask[j] : w; let d = [0, 0, 0], L = 0;
+      for (let c = 0; c < 3; c++) {
+        const da = pa[j * 3 + c] - pa[p * 3 + c], db = pb[j * 3 + c] - pb[p * 3 + c];
+        d[c] = da + (db - da) * ww; L += d[c] * d[c];
+      }
+      L = Math.sqrt(L) || 1;
+      for (let c = 0; c < 3; c++) po[j * 3 + c] = po[p * 3 + c] + d[c] / L * BONE[j];
+    }
+    let h = 0; for (let c = 0; c < 3; c++) { out.hf[c] = a.hf[c] + (b.hf[c] - a.hf[c]) * w; h += out.hf[c] ** 2; }
+    h = Math.sqrt(h) || 1; for (let c = 0; c < 3; c++) out.hf[c] /= h;
+    return out;
+  }
+  // body-part masks for layered blends (1 = take from b)
+  const MASK = {};
+  MASK.upper = Float32Array.from(NAMES, n => /^(chest|neck|head|headTop|[lr](Shoulder|Elbow|Wrist|Finger|Thumb))$/.test(n) ? 1 : 0);
+  MASK.lArm = Float32Array.from(NAMES, n => /^l(Shoulder|Elbow|Wrist|Finger|Thumb)$/.test(n) ? 1 : 0);
+  MASK.rArm = Float32Array.from(NAMES, n => /^r(Shoulder|Elbow|Wrist|Finger|Thumb)$/.test(n) ? 1 : 0);
+  MASK.arms = Float32Array.from(NAMES, (n, j) => MASK.lArm[j] || MASK.rArm[j]);
+  MASK.head = Float32Array.from(NAMES, n => /^(head|headTop)$/.test(n) ? 1 : 0);
+  MASK.legs = Float32Array.from(NAMES, n => /^[lr](Hip|Knee|Ankle|Toe|ToeTip)$/.test(n) ? 1 : 0);
+
+  // ------------------------------------------------------------------ small vector helpers
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const len = a => Math.hypot(a[0], a[1], a[2]);
+  const norm = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+  /* Two-bone arm IK: put the wrist (or, with o.tip, a held prop's tip) on target T (figure
+     space). The elbow keeps the side the recording put it on, so the arm still moves like the
+     performer's. o.weight blends between the recorded arm (0) and the solved arm (1). */
+  function reach(pose, side, T, o = {}) {
+    const s = side[0], jS = I[s + 'Shoulder'], jE = I[s + 'Elbow'], jW = I[s + 'Wrist'], jF = I[s + 'Finger'], jT = I[s + 'Thumb'];
+    const S = get(pose, jS), E0 = get(pose, jE), W0 = get(pose, jW), F0 = get(pose, jF), Th0 = get(pose, jT);
+    const L1 = BONE[jE], L2 = BONE[jW];
+    let target = T;
+    if (o.tip) target = sub(T, o.tip); // o.tip = wrist -> tip offset to keep (figure space)
+    const wgt = o.weight == null ? 1 : o.weight;
+    target = lerp3(W0, target, wgt);
+    let d = sub(target, S), D = len(d);
+    const maxD = (L1 + L2) * 0.995, minD = Math.abs(L1 - L2) + 1;
+    if (D > maxD) { target = add(S, mul(d, maxD / D)); D = maxD; d = sub(target, S); }
+    if (D < minD) { target = add(S, mul(norm(d), minD)); D = minD; d = sub(target, S); }
+    const u = mul(d, 1 / D);
+    let pv = o.pole ? o.pole.slice() : sub(E0, S); pv = sub(pv, mul(u, dot(pv, u)));
+    if (len(pv) < 1e-3) pv = [s === 'l' ? 0.4 : -0.4, -0.8, -0.3];
+    pv = norm(pv);
+    const a = (L1 * L1 - L2 * L2 + D * D) / (2 * D), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+    const E = add(add(S, mul(u, a)), mul(pv, h));
+    // carry the hand bones round with the forearm
+    const x0 = norm(sub(W0, E0)), y0 = norm(sub(sub(E0, S), mul(x0, dot(sub(E0, S), x0)))), z0 = cross(x0, y0);
+    const x1 = norm(sub(target, E)), y1r = sub(sub(E, S), mul(x1, dot(sub(E, S), x1)));
+    const y1 = len(y1r) > 1e-4 ? norm(y1r) : y0, z1 = cross(x1, y1);
+    const rotv = v => { const a0 = dot(v, x0), a1 = dot(v, y0), a2 = dot(v, z0); return add(add(mul(x1, a0), mul(y1, a1)), mul(z1, a2)); };
+    set(pose, jE, E); set(pose, jW, target);
+    set(pose, jF, add(target, rotv(sub(F0, W0)))); set(pose, jT, add(target, rotv(sub(Th0, W0))));
+    return pose;
+  }
+  /* Where a held marker's tip is (figure space) and its axis, from the hand bones. */
+  function marker(pose, side, L = 16) {
+    const s = side[0], W = get(pose, I[s + 'Wrist']), F = get(pose, I[s + 'Finger']), T = get(pose, I[s + 'Thumb']);
+    const fwd = norm(sub(F, W)), th = norm(sub(T, W));
+    const grip = add(W, mul(fwd, 6.5));
+    const axis = norm(add(mul(fwd, 0.55), mul(th, 0.85)));
+    return {grip, axis, tip: add(grip, mul(axis, L * 0.62)), tail: add(grip, mul(axis, -L * 0.38))};
+  }
+
+  // ------------------------------------------------------------------ projection
+  function project(pose, v) {
+    const yaw = (v.yaw || 0) * Math.PI / 180, c = Math.cos(yaw), sn = Math.sin(yaw), s = v.s;
+    const pr = new Float32Array(J * 3);
+    for (let j = 0; j < J; j++) {
+      const x = pose.p[j * 3], y = pose.p[j * 3 + 1], z = pose.p[j * 3 + 2];
+      pr[j * 3] = v.x + (x * c + z * sn) * s;
+      pr[j * 3 + 1] = v.y - y * s;
+      pr[j * 3 + 2] = (-x * sn + z * c) * s; // depth: + is towards the camera
+    }
+    return pr;
+  }
+  const P3 = (v, q) => { const yaw = (v.yaw || 0) * Math.PI / 180, c = Math.cos(yaw), sn = Math.sin(yaw);
+    return [v.x + (q[0] * c + q[2] * sn) * v.s, v.y - q[1] * v.s, (-q[0] * sn + q[2] * c) * v.s]; };
+  /* Screen point -> figure space, on the plane at camera depth d (cm, + towards the camera).
+     The board the figure writes on is such a plane. */
+  function unproject(v, sx, sy, d = 0) {
+    const yaw = (v.yaw || 0) * Math.PI / 180, c = Math.cos(yaw), sn = Math.sin(yaw);
+    const X = (sx - v.x) / v.s, y = (v.y - sy) / v.s;
+    return [X * c - d * sn, y, X * sn + d * c];
+  }
+
+  // ------------------------------------------------------------------ hand-drawn strokes
+  function hash(a, b) { let h = (a * 374761393 + b * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; h ^= h >>> 16; return ((h >>> 0) % 100000) / 100000; }
+  const jit = (seed, k, amp) => (hash(seed, k) - 0.5) * 2 * amp;
+
+  /* Smooth curve through points (Catmull-Rom, tension tau), returned as a dense polyline. */
+  function spline(pts, tau = 0.5, per = 10) {
+    const n = pts.length; if (n < 2) return pts.slice();
+    const out = [];
+    const tan = i => {
+      if (i === 0) return [(pts[1][0] - pts[0][0]), (pts[1][1] - pts[0][1])];
+      if (i === n - 1) return [(pts[n - 1][0] - pts[n - 2][0]), (pts[n - 1][1] - pts[n - 2][1])];
+      return [(pts[i + 1][0] - pts[i - 1][0]) * tau, (pts[i + 1][1] - pts[i - 1][1]) * tau];
+    };
+    for (let i = 0; i < n - 1; i++) {
+      const a = pts[i], b = pts[i + 1], ta = tan(i), tb = tan(i + 1);
+      const segL = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const ka = i === 0 ? 1 : segL / (Math.hypot(ta[0], ta[1]) || 1) * 1, kb = i + 1 === n - 1 ? 1 : segL / (Math.hypot(tb[0], tb[1]) || 1) * 1;
+      const m0 = i === 0 ? ta : [ta[0] * Math.min(1, ka), ta[1] * Math.min(1, ka)];
+      const m1 = i + 1 === n - 1 ? tb : [tb[0] * Math.min(1, kb), tb[1] * Math.min(1, kb)];
+      const c1 = [a[0] + m0[0] / 3, a[1] + m0[1] / 3], c2 = [b[0] - m1[0] / 3, b[1] - m1[1] / 3];
+      const steps = Math.max(2, Math.ceil(per * Math.min(3, segL / 30 + 0.6)));
+      for (let k = (i ? 1 : 0); k <= steps; k++) {
+        const t = k / steps, u = 1 - t;
+        out.push([u * u * u * a[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * b[0],
+          u * u * u * a[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * b[1]]);
+      }
+    }
+    return out;
+  }
+  /* A brush-pen ribbon along a polyline: slight swell in the middle, round ends, a little wobble. */
+  function ribbon(ctx, pts, w, seed, o = {}) {
+    const n = pts.length; if (n < 2) return;
+    const L = [], R = []; let tot = 0; const acc = [0];
+    for (let i = 1; i < n; i++) { tot += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); acc.push(tot); }
+    const sw = o.swell == null ? 0.16 : o.swell, wob = o.wobble == null ? 1 : o.wobble;
+    const half = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      let nx = -(b[1] - a[1]), ny = b[0] - a[0]; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+      const u = tot ? acc[i] / tot : 0;
+      const ww = w * (1 - sw + sw * Math.sin(Math.PI * u)) * (1 + 0.07 * Math.sin(u * 9 + seed)) / 2;
+      const off = wob * w * 0.09 * Math.sin(u * 5.3 + seed * 1.7);
+      const cx = pts[i][0] + nx * off, cy = pts[i][1] + ny * off;
+      L.push([cx + nx * ww, cy + ny * ww]); R.push([cx - nx * ww, cy - ny * ww]); half.push(ww);
+    }
+    ctx.beginPath(); ctx.moveTo(L[0][0], L[0][1]);
+    for (let i = 1; i < n; i++) ctx.lineTo(L[i][0], L[i][1]);
+    const e = pts[n - 1], a1 = Math.atan2(L[n - 1][1] - e[1], L[n - 1][0] - e[0]);
+    ctx.arc(e[0], e[1], half[n - 1], a1, a1 + Math.PI, false);
+    for (let i = n - 1; i >= 0; i--) ctx.lineTo(R[i][0], R[i][1]);
+    const s0 = pts[0], a0 = Math.atan2(R[0][1] - s0[1], R[0][0] - s0[0]);
+    ctx.arc(s0[0], s0[1], half[0], a0, a0 + Math.PI, false);
+    ctx.closePath(); ctx.fill();
+  }
+  function dashedRibbon(ctx, pts, w, seed, dash) {
+    let acc = 0, on = true, seg = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(pts[i]);
+      if (acc >= (on ? dash[0] : dash[1])) { if (on && seg.length > 1) ribbon(ctx, seg, w, seed + i, {swell: 0.05}); on = !on; acc = 0; seg = [pts[i]]; }
+    }
+    if (on && seg.length > 1) ribbon(ctx, seg, w, seed, {swell: 0.05});
+  }
+
+  // ------------------------------------------------------------------ faces
+  /* An expression is a set of numbers, so faces blend smoothly from one to the next.
+     open: eye height (1 = normal) · happy: 0..1 eyes become smiling arcs, -1 closed crying arcs
+     size, pupil (<1 = outlined eyes with small pupils) · gaze [x, y] (-1..1)
+     browY (raise), browTilt (deg, + worried, - angry), browAsym (one brow up)
+     curve (-1 frown .. 1 smile), mouthOpen (0..1), wide, skew (smirk), shape: arc | o | wave | tongue
+     blush, sweat, tear, sparkle, wink (0..1) */
+  const FACE0 = {open: 1, happy: 0, size: 1, pupil: 1, gaze: [0, 0], browY: 0, browTilt: 0, browAsym: 0, curve: 0.25,
+    mouthOpen: 0, wide: 1, skew: 0, shape: 'arc', blush: 0, sweat: 0, tear: 0, sparkle: 0, wink: 0};
+  const EXPR = {
+    neutral: {},
+    happy: {open: 0.92, happy: 0.3, browY: 0.25, curve: 0.9, wide: 1.05},
+    joy: {happy: 1, browY: 0.7, curve: 1, mouthOpen: 0.8, wide: 1.15, blush: 0.9},
+    excited: {open: 1.25, browY: 0.9, curve: 1, mouthOpen: 1, wide: 1.2, blush: 0.5, sparkle: 1},
+    surprised: {open: 1.35, browY: 1.1, curve: 0, mouthOpen: 0.55, shape: 'o'},
+    shocked: {open: 1.5, pupil: 0.5, size: 1.15, browY: 1.5, curve: 0, mouthOpen: 1, shape: 'o', sweat: 0.9},
+    sad: {open: 0.85, browTilt: 26, browY: 0.2, curve: -0.8, wide: 0.85, gaze: [0, -0.5]},
+    cry: {happy: -1, browTilt: 32, browY: 0.2, curve: -1, mouthOpen: 0.5, shape: 'wave', wide: 1.1, tear: 1},
+    angry: {open: 0.85, browTilt: -32, browY: -0.4, curve: -0.65, wide: 0.9},
+    thinking: {open: 0.92, browAsym: 0.9, curve: 0, wide: 0.6, skew: 0.7, gaze: [0.55, 0.65]},
+    skeptical: {open: 0.75, browAsym: 1, curve: -0.2, skew: -0.6, wide: 0.75},
+    smug: {open: 0.6, browY: 0.1, curve: 0.65, skew: 0.75, wide: 0.9, gaze: [0.4, 0]},
+    wink: {wink: 1, curve: 0.85, browY: 0.3, blush: 0.4, wide: 1.05},
+    nervous: {open: 1.1, browTilt: 20, browY: 0.55, curve: -0.1, shape: 'wave', wide: 0.95, sweat: 1},
+    focused: {open: 0.78, browTilt: -12, browY: -0.15, curve: 0.05, wide: 0.55, shape: 'tongue', gaze: [0.6, -0.35]},
+    sleepy: {open: 0.3, browY: -0.1, curve: 0, mouthOpen: 0.25, shape: 'o', wide: 0.5},
+    proud: {open: 0.7, happy: 0.55, browY: 0.35, curve: 1, wide: 1.1, blush: 0.3},
+  };
+  function face(name) { return Object.assign({}, FACE0, EXPR[name] || (typeof name === 'object' ? name : {})); }
+  /* Blend two faces (names or objects), w = 0..1. */
+  function faceMix(a, b, w) {
+    const A = typeof a === 'string' ? face(a) : a, B = typeof b === 'string' ? face(b) : b, o = {};
+    for (const k in FACE0) {
+      if (k === 'shape') o.shape = w < 0.5 ? A.shape : B.shape;
+      else if (k === 'gaze') o.gaze = [A.gaze[0] + (B.gaze[0] - A.gaze[0]) * w, A.gaze[1] + (B.gaze[1] - A.gaze[1]) * w];
+      else o[k] = A[k] + (B[k] - A[k]) * w;
+    }
+    // a mouth changing shape closes a little on the way through
+    if (A.shape !== B.shape) o.mouthOpen *= Math.abs(w - 0.5) * 2;
+    return o;
+  }
+  /* Face at time t from keys [[t, name], ...] with soft 0.18 s changes; blinks every few seconds. */
+  function faceAt(keys, t, o = {}) {
+    let f = face(keys && keys.length ? keys[0][1] : 'neutral');
+    if (keys) for (let i = 1; i < keys.length; i++) {
+      const [tk, nm] = keys[i], d = keys[i][2] || 0.18;
+      if (t >= tk) f = faceMix(f, nm, Math.min(1, (t - tk) / d));
+    }
+    if (o.blink !== false) f.blink = blinkAt(t + (o.seed || 0) * 1.37);
+    return f;
+  }
+  function blinkAt(t) {
+    // irregular blinks (about every 2.5-4.5 s), 0.14 s long, sometimes a double blink
+    const period = 3.4, k = Math.floor(t / period), ph = t - k * period;
+    const at = 0.6 + hash(k, 7) * 1.9, dbl = hash(k, 11) > 0.72;
+    const one = x => (x > 0 && x < 0.14) ? Math.sin(Math.PI * x / 0.14) : 0;
+    return Math.max(one(ph - at), dbl ? one(ph - at - 0.24) : 0);
+  }
+
+  // ------------------------------------------------------------------ hair (tiny, springy)
+  /* Strands are lists of [az, el, r]: degrees round the head (az + towards the figure's left,
+     el up from the eye line) and radius in head radii. Tips swing with the head (springs). */
+  const HAIR = {
+    sprout: [[[4, 82, 0.98], [6, 98, 1.25], [22, 104, 1.55], [44, 98, 1.6], [48, 88, 1.45], [36, 88, 1.38]]],
+    spikes: [[[-34, 62, 0.98], [-48, 74, 1.3]], [[-8, 70, 0.98], [-14, 88, 1.38]], [[18, 70, 0.98], [22, 88, 1.36]], [[42, 60, 0.98], [56, 70, 1.28]]],
+    swoop: [[[-30, 80, 0.98], [8, 70, 1.12], [42, 50, 1.12], [58, 30, 1.04]], [[-14, 84, 0.98], [18, 74, 1.13], [46, 58, 1.12]]],
+    cowlick: [[[160, 66, 0.98], [165, 84, 1.3], [140, 96, 1.46]], [[130, 62, 0.98], [118, 80, 1.3], [96, 88, 1.4]]],
+    curl: [[[8, 62, 0.99], [16, 58, 1.1], [24, 50, 1.12], [20, 43, 1.07], [12, 46, 1.06], [13, 53, 1.08]]],
+    none: [],
+  };
+
+  // ------------------------------------------------------------------ secondary motion
+  /* Springs and squash from the recent past of a pose function f(t, out) -> pose.
+     {hair: cm offset for hair tips, squash: height scale, trails: past hand points} */
+  function dynamics(f, t, o = {}) {
+    const N = o.n || 22, dt = o.dt || 1 / 45, om = 2 * Math.PI * (o.freq || 3), ze = o.damp || 0.2;
+    const tmp = newPose(), H = [], Rt = [], hands = {l: [], r: []};
+    for (let k = 0; k <= N + 1; k++) {
+      const p = f(t - k * dt, tmp);
+      H.push(lerp3(get(p, I.head), get(p, I.headTop), 0.5)); Rt.push(get(p, 0));
+      if (k < 7) for (const sd of 'lr') hands[sd].push(lerp3(get(p, I[sd + 'Wrist']), get(p, I[sd + 'Finger']), 0.42));
+    }
+    const wd = om * Math.sqrt(1 - ze * ze); const r = [0, 0, 0];
+    for (let k = 1; k <= N; k++) {
+      const tau = k * dt, h = Math.exp(-ze * om * tau) * Math.sin(wd * tau) / wd;
+      for (let c = 0; c < 3; c++) r[c] -= (H[k - 1][c] - 2 * H[k][c] + H[k + 1][c]) / (dt * dt) * h * dt;
+    }
+    const m = len(r), cap = o.cap || 5; if (m > cap) for (let c = 0; c < 3; c++) r[c] *= cap / m;
+    // squash & stretch from the hips' vertical motion (stretch when fast, squash on landing)
+    const vy = (Rt[0][1] - Rt[2][1]) / (2 * dt);
+    let ay = 0; for (let k = 1; k <= 3; k++) ay += (Rt[k - 1][1] - 2 * Rt[k][1] + Rt[k + 1][1]) / (dt * dt) / 3;
+    const squash = 1 + Math.min(0.08, Math.abs(vy) * 2.2e-4) - Math.min(0.11, Math.max(0, ay) * 3.2e-5);
+    const speed = sd => len(sub(hands[sd][0], hands[sd][2])) / (2 * dt);
+    return {hair: r, squash, trails: hands, handSpeed: {l: speed('l'), r: speed('r')}};
+  }
+
+  // ------------------------------------------------------------------ the figure
+  const DEFAULT_STYLE = {
+    ink: '#F3EFE6', bg: '#17191E', width: 3.3, head: 16, gap: 0.55, far: 0.78, shoulder: 0.45, hip: 0.2,
+    tau: 0.5, face: 'neutral', hands: true, feet: true, dashed: false, accent: '#FF7847', hair: 'sprout',
+    hairColor: null, blushColor: '#FF7847', waterColor: '#6EC1FF', shadow: true, boil: 1, swell: 0.16, props: null,
+    talk: 0, ref: false, smear: true, reveal: null,
+  };
+  const L2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[2] || 0) + ((b[2] || 0) - (a[2] || 0)) * t];
+  function polyLen(pts) { let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return L; }
+  function cut(pts, u) {
+    if (u >= 1) return pts; if (u <= 0) return [pts[0]];
+    const need = polyLen(pts) * u, out = [pts[0]]; let acc = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (acc + d >= need) { const w = d ? (need - acc) / d : 0; out.push(L2(pts[i - 1], pts[i], w)); return out; }
+      acc += d; out.push(pts[i]);
+    }
+    return out;
+  }
+
+  /* Draw a pose. drawing = index of the drawing (changes the boil). dyn = dynamics(...) result.
+     style.face: a name, an expression object, or faceAt(...) output. style.reveal (0..1) draws the
+     figure on stroke by stroke (for the pencil intro); out.pen is where the drawing line is. */
+  function draw(ctx, pose, view, style = {}, drawing = 0, dyn = null) {
+    const st = Object.assign({}, DEFAULT_STYLE, style), s = view.s, W = st.width * s;
+    const pr = project(pose, view), seed = (drawing * 7919 + (st.seed || 0)) | 0;
+    const amp = st.boil * Math.max(0.6, W * 0.13);
+    // squash & stretch about the feet
+    const sq = dyn && dyn.squash ? dyn.squash : 1;
+    const fx0 = (pr[I.lAnkle * 3] + pr[I.rAnkle * 3]) / 2, gy0 = view.y;
+    const SQ = (x, y) => [fx0 + (x - fx0) / Math.sqrt(sq), gy0 + (y - gy0) * sq];
+    const pt = j => { const q = SQ(pr[j * 3], pr[j * 3 + 1]); return [q[0] + jit(seed, j * 2, amp), q[1] + jit(seed, j * 2 + 1, amp), pr[j * 3 + 2]]; };
+    const P = {}; NAMES.forEach((n, j) => { P[n] = pt(j); });
+    const pelvis = L2(P.lHip, P.rHip, 0.5);
+    const out = {screen: P};
+    const proj = q => { const a = P3(view, q), b = SQ(a[0], a[1]); return [b[0], b[1], a[2]]; };
+
+    // head frame
+    const hd = get(pose, I.head), ht = get(pose, I.headTop), up = norm(sub(ht, hd));
+    let hf = [pose.hf[0], pose.hf[1], pose.hf[2]]; hf = norm(sub(hf, mul(up, dot(hf, up))));
+    const lf = norm(cross(up, hf)); // the figure's left
+    const R3 = st.head, c3 = add(add(lerp3(hd, ht, 0.52), mul(hf, 1.6)), mul(up, 0.5));
+    const hc = proj(c3); hc[0] += jit(seed, 91, amp); hc[1] += jit(seed, 92, amp);
+    const HR = R3 * s;
+    out.head = {x: hc[0], y: hc[1], r: HR};
+    const yawR = (view.yaw || 0) * Math.PI / 180, camDir = [-Math.sin(yawR), 0, Math.cos(yawR)];
+
+    // ---- items: every stroke of the drawing, in reveal order (ord) and depth (z)
+    const items = [];
+    const torsoPts = spline([pelvis, P.spine, P.chest, P.neck, [(P.neck[0] + hc[0]) / 2, Math.max(hc[1] + HR * 0.9, (P.neck[1] + hc[1]) / 2)]], 0.5);
+    items.push({id: 'torso', ord: 3, z: (pelvis[2] + P.chest[2]) / 2, pts: torsoPts.slice().reverse(), w: W, line: true});
+    for (const sd of ['l', 'r']) {
+      const shRoot = L2(P.neck, P[sd + 'Shoulder'], st.shoulder); shRoot[1] += (P.chest[1] - P.neck[1]) * 0.12;
+      const hand = L2(P[sd + 'Wrist'], P[sd + 'Finger'], 0.42);
+      const za = (P[sd + 'Elbow'][2] + P[sd + 'Wrist'][2]) / 2;
+      items.push({id: sd + 'Arm', ord: sd === 'l' ? 4 : 5, z: za, pts: spline([shRoot, P[sd + 'Elbow'], L2(P[sd + 'Wrist'], hand, 0.5)], st.tau), w: W, line: true, limb: true});
+      items.push({id: sd + 'Hand', ord: sd === 'l' ? 10 : 11, z: za + 0.01, dot: hand, r: W * 0.86, limb: true, side: sd});
+      const zl = (P[sd + 'Knee'][2] + P[sd + 'Ankle'][2]) / 2;
+      items.push({id: sd + 'Leg', ord: sd === 'l' ? 6 : 7, z: zl, pts: spline([L2(pelvis, P[sd + 'Hip'], st.hip), P[sd + 'Knee'], P[sd + 'Ankle']], st.tau), w: W * 1.04, line: true, limb: true});
+      if (st.feet) {
+        const heel = L2(P[sd + 'Ankle'], P[sd + 'Toe'], -0.18);
+        items.push({id: sd + 'Foot', ord: sd === 'l' ? 8 : 9, z: zl + 0.01, pts: spline([L2(P[sd + 'Ankle'], heel, 0.6), P[sd + 'Toe'], L2(P[sd + 'Toe'], P[sd + 'ToeTip'], 0.8)], 0.5, 6), w: W * 1.02, line: true, limb: true});
+      }
+    }
+    // the head: circle, then face, then hair (one depth slot so the face stays on the head)
+    const a0 = jit(seed, 31, 0.6) - 1.9, circ = [];
+    for (let i = 0; i <= 43; i++) {
+      const a = a0 + i / 40 * Math.PI * 2, rr = HR * (1 + 0.018 * Math.sin(a * 3 + seed) + (i > 40 ? 0.035 * (i - 40) / 3 : 0));
+      circ.push([hc[0] + Math.cos(a) * rr, hc[1] + Math.sin(a) * rr]);
+    }
+    // hair strands in figure space (+ spring offset), projected
+    const hairDef = HAIR[st.hair] || HAIR.none, hairCol = st.hairColor || st.accent;
+    const sph = (az, el, r) => { const A = az * Math.PI / 180, E = el * Math.PI / 180;
+      return add(c3, mul(add(add(mul(hf, Math.cos(E) * Math.cos(A)), mul(lf, Math.cos(E) * Math.sin(A))), mul(up, Math.sin(E))), r * R3)); };
+    const hair = hairDef.map(strand => {
+      const n = strand.length;
+      const pts3 = strand.map((q, i) => { const u = n > 1 ? i / (n - 1) : 1, w = Math.pow(u, 1.4); const p = sph(q[0], q[1], q[2]); return dyn ? add(p, mul(dyn.hair, w)) : p; });
+      const p2 = pts3.map(proj); const zAvg = p2.reduce((a, q) => a + q[2], 0) / n;
+      return {pts: spline(p2.map(q => [q[0] + jit(seed, 200 + q[0] | 0, amp * 0.5), q[1]]), 0.5, 5), behind: zAvg < hc[2] - HR * 0.15};
+    });
+    items.push({id: 'head', ord: 0, z: hc[2] + 0.001, head: true});
+
+    if (st.extras) for (const ex of st.extras) items.push({id: 'extra', ord: 99, z: ex.z, extra: ex});
+    const zt = items[0].z;
+    items.forEach(it => { it.far = it.limb && it.z < zt - 2 * s; });
+
+    // ---- reveal (pencil draws the figure): 0..1 spread over the strokes by length, with pen-up
+    //      travel between strokes so the pencil moves from line to line instead of jumping
+    let rev = null;
+    if (st.reveal != null) {
+      const order = items.filter(it => !it.extra).sort((a, b) => a.ord - b.ord);
+      const ends = it => it.head ? [circ[0], hair.length ? hair[hair.length - 1].pts[hair[hair.length - 1].pts.length - 1] : circ[circ.length - 1]]
+        : it.dot ? [it.dot, it.dot] : [it.pts[0], it.pts[it.pts.length - 1]];
+      const lenOf = it => it.head ? polyLen(circ) + HR * 2.2 + hair.reduce((a, h) => a + polyLen(h.pts), 0) : it.dot ? W * 4 : polyLen(it.pts);
+      const segs = []; let acc = 0, prevEnd = null;
+      for (const it of order) {
+        const [st0, en] = ends(it);
+        if (prevEnd) { const d = Math.hypot(st0[0] - prevEnd[0], st0[1] - prevEnd[1]) * 0.45 + W * 3; segs.push({travel: true, from: prevEnd, to: st0, a: acc, b: acc + d}); acc += d; }
+        const L = lenOf(it); segs.push({it, a: acc, b: acc + L}); acc += L; prevEnd = en;
+      }
+      const u = Math.max(0, Math.min(1, st.reveal)) * acc; rev = {segs, total: acc};
+      for (const sg of segs) {
+        if (sg.travel) { if (u >= sg.a && u < sg.b) { const w = (u - sg.a) / (sg.b - sg.a), e = w * w * (3 - 2 * w); out.pen = L2(sg.from, sg.to, e); out.penUp = Math.sin(Math.PI * w); } continue; }
+        sg.it.portion = Math.max(0, Math.min(1, (u - sg.a) / (sg.b - sg.a)));
+      }
+      if (u <= 0) out.pen = segs[0] && segs[0].it ? ends(segs[0].it)[0] : null;
+      out.revealDone = st.reveal >= 1;
+    }
+    // ---- ground shadow
+    if (st.shadow && (!rev || st.reveal > 0.6)) {
+      const lift = Math.min(pose.p[I.lToe * 3 + 1], pose.p[I.rToe * 3 + 1]);
+      const k = Math.max(0.35, Math.min(1, 1 - lift / 70)) * (rev ? Math.min(1, (st.reveal - 0.6) / 0.4) : 1);
+      ctx.save(); ctx.globalAlpha = 0.3 * k; ctx.fillStyle = st.shadowColor || '#000';
+      ctx.beginPath(); ctx.ellipse(fx0, gy0 + W * 0.4, 28 * s * k, 4.5 * s * k, 0, 0, 7); ctx.fill(); ctx.restore();
+    }
+    if (st.ref) drawRef(ctx, pr, s);
+    // ---- motion smears behind fast hands (old-cartoon speed lines)
+    if (dyn && st.smear && !rev) for (const sd of 'lr') {
+      const v = dyn.handSpeed[sd]; if (v < 230) continue;
+      const tr = dyn.trails[sd].map(proj); const a = Math.min(0.5, (v - 230) / 600);
+      ctx.save(); ctx.strokeStyle = st.ink; ctx.lineCap = 'round'; ctx.lineWidth = W * 0.28;
+      for (const off of [-0.9, 0, 0.9]) {
+        ctx.globalAlpha = a * (off ? 0.6 : 1); ctx.beginPath();
+        tr.forEach((q, i) => { const nx = i ? -(q[1] - tr[i - 1][1]) : 0, ny = i ? q[0] - tr[i - 1][0] : 0, nl = Math.hypot(nx, ny) || 1;
+          const x = q[0] + nx / nl * off * W, y = q[1] + ny / nl * off * W; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // ---- render, far to near
+    let ink = st.ink;
+    const halo = (pts, w) => { if (st.gap > 0) { ctx.fillStyle = st.bg; ribbon(ctx, pts, w + st.gap * 2 * W, seed + pts.length, {swell: 0, wobble: 0}); } };
+    const stroke = (pts, w) => { ctx.fillStyle = ink; if (st.dashed) dashedRibbon(ctx, pts, w, seed, [W * 2.2, W * 1.4]); else ribbon(ctx, pts, w, seed + pts.length * 3, {swell: st.swell}); };
+    items.sort((a, b) => a.z - b.z);
+    for (const it of items) {
+      if (it.extra) { it.extra.draw(ctx); continue; }
+      const por = it.portion == null ? 1 : it.portion; if (por <= 0) continue;
+      ink = it.far ? (st.farInk || mixHex(st.ink, st.bg, 1 - st.far)) : st.ink;
+      ctx.save();
+      if (it.line) {
+        const pts = cut(it.pts, por); if (pts.length > 1) { halo(pts, it.w * (it.far ? 0.92 : 1)); stroke(pts, it.w * (it.far ? 0.92 : 1)); }
+        if (por < 1 && rev) out.pen = pts[pts.length - 1];
+      } else if (it.dot) {
+        const h = it.dot, r = it.r * (por < 1 ? por : 1);
+        if (st.gap > 0) { ctx.fillStyle = st.bg; ctx.beginPath(); ctx.arc(h[0], h[1], r + st.gap * W, 0, 7); ctx.fill(); }
+        ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(h[0], h[1], Math.max(0.1, r), 0, 7); ctx.fill();
+        const shape = st.handShape && st.handShape[it.side];
+        if (shape === 'point' && por >= 1) {
+          const F = P[it.side + 'Finger'], Wr = P[it.side + 'Wrist'], dx = F[0] - Wr[0], dy = F[1] - Wr[1], dl = Math.hypot(dx, dy) || 1;
+          const tip = [h[0] + dx / dl * W * 2.7, h[1] + dy / dl * W * 2.7]; halo([h, tip], W * 0.55); stroke([h, tip], W * 0.55); out[it.side + 'Finger'] = {x: tip[0], y: tip[1]};
+        }
+        out[it.side + 'Hand'] = {x: h[0], y: h[1]};
+        if (por < 1 && rev) out.pen = h;
+      } else if (it.head) {
+        drawHead(por);
+      }
+      ctx.restore();
+    }
+
+    function drawHead(por) {
+      // portions inside the head slot: circle, face, hair
+      const cL = polyLen(circ), fL = HR * 2.2, hL = hair.reduce((a, h) => a + polyLen(h.pts), 0), T = cL + fL + hL;
+      const done = por >= 1 - 1e-9;
+      const pc = done ? 1 : Math.min(1, por * T / cL), pf = done ? 1 : Math.max(0, Math.min(1, (por * T - cL) / fL)), ph = done || !hL ? 1 : Math.max(0, Math.min(1, (por * T - cL - fL) / hL));
+      // hair behind the head first
+      drawHair(true, ph);
+      ctx.fillStyle = st.bg; ctx.beginPath(); ctx.arc(hc[0], hc[1], (HR + (st.gap > 0 ? st.gap * W : 0)) * (pc >= 1 ? 1 : 0.0), 0, 7); if (pc >= 1) ctx.fill();
+      const cp = cut(circ, pc);
+      if (cp.length > 1) { ctx.fillStyle = ink; if (st.dashed) dashedRibbon(ctx, cp, W * 0.95, seed, [W * 2.2, W * 1.4]); else ribbon(ctx, cp, W * 0.95, seed + 5, {swell: 0.05, wobble: 0.4}); }
+      if (pc < 1 && rev) out.pen = cp[cp.length - 1];
+      if (st.face && pf > 0) drawFace(pf);
+      drawHair(false, ph);
+    }
+    function drawHair(behind, ph) {
+      if (ph <= 0) return;
+      ctx.save(); ctx.fillStyle = hairCol;
+      const tot = hair.reduce((a, h) => a + polyLen(h.pts), 0); let acc = 0;
+      for (const h of hair) {
+        const L = polyLen(h.pts), u = tot ? Math.max(0, Math.min(1, (ph * tot - acc) / L)) : 1; acc += L;
+        if (h.behind !== behind || u <= 0) continue;
+        const pts = cut(h.pts, u); if (pts.length < 2) continue;
+        taper(pts, W * 0.95);
+        if (u < 1 - 1e-6 && rev) out.pen = pts[pts.length - 1];
+      }
+      ctx.restore();
+    }
+    function taper(pts, w) { // thick at the root, fine at the tip
+      const n = pts.length, Lp = [], Rp = [];
+      for (let i = 0; i < n; i++) {
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; let nx = -(b[1] - a[1]), ny = b[0] - a[0]; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+        const hw = w / 2 * (1 - 0.72 * i / (n - 1));
+        Lp.push([pts[i][0] + nx * hw, pts[i][1] + ny * hw]); Rp.push([pts[i][0] - nx * hw, pts[i][1] - ny * hw]);
+      }
+      ctx.beginPath(); ctx.moveTo(Lp[0][0], Lp[0][1]); for (const q of Lp) ctx.lineTo(q[0], q[1]);
+      for (let i = n - 1; i >= 0; i--) ctx.lineTo(Rp[i][0], Rp[i][1]); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.arc(pts[0][0], pts[0][1], w / 2, 0, 7); ctx.fill();
+    }
+    function drawFace(pf) {
+      const F = typeof st.face === 'string' ? face(st.face) : Object.assign({}, FACE0, st.face);
+      const blink = F.blink || 0, talk = st.talk || 0;
+      // a feature at (az, el) on the head: centre + local frame (px per cm along the surface)
+      const at = (az, el) => {
+        const A = az * Math.PI / 180, E = el * Math.PI / 180;
+        const n = add(add(mul(hf, Math.cos(E) * Math.cos(A)), mul(lf, Math.cos(E) * Math.sin(A))), mul(up, Math.sin(E)));
+        const vis = dot(n, camDir);
+        const th = norm(sub(lf, mul(n, dot(lf, n)))), tv = norm(sub(up, mul(n, dot(up, n))));
+        const p = add(c3, mul(n, R3)), c = proj(p), a = proj(add(p, th)), b = proj(add(p, tv));
+        return {vis, c, ex: [a[0] - c[0], a[1] - c[1]], ey: [b[0] - c[0], b[1] - c[1]]};
+      };
+      const K = R3 / 14.5; // feature sizes are designed for a 14.5 cm head and scale with it
+      const local = (fr, fn) => { ctx.save(); ctx.transform(fr.ex[0] * K, fr.ex[1] * K, fr.ey[0] * K, fr.ey[1] * K, fr.c[0], fr.c[1]); fn(); ctx.restore(); };
+      const fade = v => Math.max(0, Math.min(1, (v + 0.05) / 0.25));
+      ctx.save(); ctx.fillStyle = ink; ctx.strokeStyle = ink; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      const gx = F.gaze[0] * 0.45, gy = F.gaze[1] * 0.4, sz = F.size;
+      // reveal: eyes first, then brows and mouth (the pencil sits on the feature being drawn)
+      const pe = Math.min(1, pf / 0.45), pm = Math.max(0, Math.min(1, (pf - 0.45) / 0.55));
+      if (rev && pf < 1) out.pen = (pe < 1 ? at(22 * (pe < 0.5 ? 1 : -1), 13) : at(F.skew * 9, -15)).c;
+      for (const side of [1, -1]) { // 1 = the figure's left eye
+        const fr = at(22 * side, 13); if (fr.vis < -0.05 || pe <= 0) continue;
+        ctx.globalAlpha = fade(fr.vis);
+        const wink = side === 1 ? F.wink : 0, closed = Math.max(blink, wink);
+        local(fr, () => {
+          ctx.lineWidth = 1.05;
+          if (F.happy > 0.5 || closed > 0.6 || F.happy < -0.5) {
+            // arcs: ^ smiling, v crying, - blinking
+            const hgt = F.happy < -0.5 ? -1.2 : closed > 0.6 && F.happy <= 0.5 ? 0.15 : 1.4 * Math.min(1, F.happy);
+            ctx.beginPath(); ctx.moveTo(-1.9 * sz, -0.4); ctx.quadraticCurveTo(0, -0.4 + hgt * 2.6 * Math.min(1, pe * 2), 1.9 * sz, -0.4); ctx.stroke();
+          } else if (F.pupil < 0.9) {
+            ctx.lineWidth = 0.8; ctx.beginPath(); ctx.ellipse(0, 0, 2.0 * sz, 2.7 * sz * F.open / 1.5 * pe, 0, 0, 7); ctx.stroke();
+            ctx.beginPath(); ctx.arc(gx * 1.8, gy * 1.8, 0.85 * F.pupil * 1.6, 0, 7); ctx.fill();
+          } else {
+            const ry = 2.35 * sz * Math.max(0.09, F.open * (1 - closed) * (1 - 0.45 * Math.max(0, F.happy))) * pe;
+            ctx.beginPath(); ctx.ellipse(gx * 1.6, gy * 1.6, 1.55 * sz * pe, ry, 0, 0, 7); ctx.fill();
+            if (F.sparkle > 0.3) { ctx.fillStyle = st.bg; ctx.beginPath(); ctx.arc(gx * 1.6 + 0.5, gy * 1.6 + 0.8, 0.55, 0, 7); ctx.fill(); ctx.fillStyle = ink; }
+          }
+        });
+        // brows only when the expression uses them
+        const by = F.browY + (side === 1 ? F.browAsym * 0.9 : -F.browAsym * 0.25);
+        const strong = Math.min(1, Math.max(Math.abs(by) / 0.3, Math.abs(F.browTilt) / 12, F.browAsym / 0.3));
+        if (strong > 0.05 && pm > 0) {
+          const bf = at(23 * side, 30 + by * 6.5); if (bf.vis > -0.05) {
+            ctx.globalAlpha = fade(bf.vis) * strong;
+            local(bf, () => {
+              const tilt = F.browTilt * Math.PI / 180 * side; // inner end is towards the centre (-u on the left eye)
+              const L = 2.1 * Math.min(1, pm * 2); ctx.lineWidth = 1.05;
+              ctx.beginPath(); ctx.moveTo(-L * Math.cos(tilt), L * Math.sin(tilt)); ctx.lineTo(L * Math.cos(tilt), -L * Math.sin(tilt)); ctx.stroke();
+            });
+          }
+        }
+        if (F.blush > 0.05 && pm > 0) {
+          const bl = at(43 * side, -6); if (bl.vis > 0) {
+            ctx.globalAlpha = fade(bl.vis) * F.blush * 0.85;
+            local(bl, () => { ctx.strokeStyle = st.blushColor; ctx.lineWidth = 0.6; for (const k of [-1.2, 0, 1.2]) { ctx.beginPath(); ctx.moveTo(k - 0.55, -0.7); ctx.lineTo(k + 0.55, 0.7); ctx.stroke(); } });
+            ctx.strokeStyle = ink;
+          }
+        }
+      }
+      // mouth
+      const mf = at(F.skew * 9, -15);
+      if (mf.vis > -0.05 && pm > 0) {
+        ctx.globalAlpha = fade(mf.vis);
+        local(mf, () => {
+          const w = 3.1 * F.wide * Math.min(1, pm * 1.5), open = Math.max(F.mouthOpen, talk), c = F.curve;
+          const ly = 0.8 * c + F.skew * 0.7, ry = 0.8 * c - F.skew * 0.35, mid = -1.35 * c;
+          ctx.lineWidth = 1.05;
+          if (F.shape === 'o' || (open > 0.15 && F.shape !== 'arc' && F.shape !== 'wave' && F.shape !== 'tongue')) {
+            ctx.beginPath(); ctx.ellipse(0, -0.3, 1.1 + open * 0.7, 1.2 + open * 1.9, 0, 0, 7); ctx.fillStyle = st.bg; ctx.fill(); ctx.stroke(); ctx.fillStyle = ink;
+          } else if (F.shape === 'wave') {
+            ctx.beginPath(); for (let i = 0; i <= 18; i++) { const u = i / 18, x = -w + 2 * w * u, y = (ly + (ry - ly) * u) + Math.sin(u * Math.PI * 3) * 0.5 + mid * Math.sin(u * Math.PI) * 0.4; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+            if (open > 0.2) { ctx.fillStyle = st.bg; ctx.fill(); } ctx.stroke();
+          } else if (open > 0.12) {
+            // open smile: a D shape, dark inside, with a little tongue
+            const d = 0.9 + open * 3.3;
+            ctx.beginPath(); ctx.moveTo(-w, ly); ctx.quadraticCurveTo(0, Math.min(ly, ry) + (mid - Math.min(ly, ry)) * 0.25, w, ry);
+            ctx.quadraticCurveTo(w * 0.55, -d * 0.9 + mid * 0.6, 0, -d + mid * 0.5); ctx.quadraticCurveTo(-w * 0.55, -d * 0.9 + mid * 0.6, -w, ly); ctx.closePath();
+            ctx.fillStyle = st.bg; ctx.fill(); ctx.stroke();
+            if (open > 0.45) { ctx.save(); ctx.clip(); ctx.fillStyle = st.accent; ctx.beginPath(); ctx.ellipse(0, -d + mid * 0.5 + 0.3, w * 0.45, 1.35, 0, 0, 7); ctx.fill(); ctx.restore(); }
+          } else {
+            ctx.beginPath(); ctx.moveTo(-w, ly); ctx.quadraticCurveTo(F.skew * w * 0.4, 2 * mid - (ly + ry) / 2, w, ry); ctx.stroke();
+            if (F.shape === 'tongue') { ctx.fillStyle = st.accent; ctx.beginPath(); ctx.ellipse(w * 0.55, ry - 0.8, 0.8, 1.1, -0.3, 0, 7); ctx.fill(); ctx.fillStyle = ink; }
+          }
+        });
+      }
+      // sweat drop and tear
+      if (F.sweat > 0.05 && pm > 0) {
+        const sw = at(-58, 26); if (sw.vis > -0.2) { ctx.globalAlpha = F.sweat;
+          local(sw, () => { ctx.fillStyle = st.waterColor; ctx.beginPath(); ctx.moveTo(0, 2); ctx.quadraticCurveTo(1.4, -0.3, 0, -1.4); ctx.quadraticCurveTo(-1.4, -0.3, 0, 2); ctx.fill(); }); }
+      }
+      if (F.tear > 0.05 && pm > 0) {
+        const tr = at(-22, 6); if (tr.vis > 0) { ctx.globalAlpha = F.tear;
+          const fall = ((st.time || 0) * 0.9) % 1;
+          local(tr, () => { ctx.fillStyle = st.waterColor; const y = -2 - fall * 6; ctx.beginPath(); ctx.moveTo(0, y + 1.6); ctx.quadraticCurveTo(1.1, y - 0.2, 0, y - 1.1); ctx.quadraticCurveTo(-1.1, y - 0.2, 0, y + 1.6); ctx.fill(); }); }
+      }
+      ctx.restore();
+      out.facing = dot(hf, camDir);
+    }
+
+    // ---- props held in the hands
+    if (st.props && !rev) for (const pp of st.props) {
+      const h0 = out[pp.hand[0] + 'Hand']; if (!h0) continue;
+      if (pp.type === 'marker' || pp.type === 'pencil') {
+        const mk = marker(pose, pp.hand, pp.len || (pp.type === 'pencil' ? 19 : 16));
+        let a = proj(mk.tail), b = proj(mk.tip);
+        if (pp.tip) {
+          // pin the drawn tip to the ink: grip stays in the hand, the barrel aims at the tip
+          const g = [h0.x, h0.y], L0 = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+          const dx = pp.tip[0] - g[0], dy = pp.tip[1] - g[1], d = Math.hypot(dx, dy) || 1;
+          b = [pp.tip[0], pp.tip[1], b[2]]; const back = Math.max(L0 * 0.32, L0 - d);
+          a = [g[0] - dx / d * back, g[1] - dy / d * back, a[2]];
+        }
+        if (pp.type === 'pencil') {
+          const ang = Math.atan2(a[1] - b[1], a[0] - b[0]), L = Math.hypot(a[0] - b[0], a[1] - b[1]);
+          pencil(ctx, b[0], b[1], ang, L, {s: W / 3.3, ink: st.ink, bg: st.bg, gap: st.gap > 0});
+        } else {
+          ctx.save(); ctx.lineCap = 'round';
+          ctx.strokeStyle = st.bg; ctx.lineWidth = W * 1.5 + st.gap * 2 * W; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+          ctx.strokeStyle = st.ink; ctx.lineWidth = W * 1.5; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+          const c = [b[0] + (a[0] - b[0]) * 0.22, b[1] + (a[1] - b[1]) * 0.22];
+          ctx.strokeStyle = pp.color || st.accent; ctx.lineWidth = W * 1.1; ctx.beginPath(); ctx.moveTo(c[0], c[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+          ctx.restore();
+        }
+        // the hand closes over the barrel
+        ctx.save(); ctx.fillStyle = st.ink; ctx.beginPath(); ctx.arc(h0.x, h0.y, W * 0.86, 0, 7); ctx.fill(); ctx.restore();
+        out.markerTip = {x: b[0], y: b[1], z: b[2]};
+      }
+    }
+    return out;
+  }
+
+  /* A hand-drawn pencil: tip at (x, y), body pointing along ang (radians), length L px.
+     o.s = line scale, o.lift = how far the tip is raised (shadow only). */
+  function pencil(ctx, x, y, ang, L, o = {}) {
+    const s = o.s || 1, w = 5.2 * s * (o.thick || 1), ink = o.ink || '#F3EFE6', bg = o.bg || '#17191E';
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+    const cone = w * 2.1, ferr = w * 1.3, eras = w * 1.2, body = Math.max(w * 3, L - cone - ferr - eras);
+    const lw = Math.max(1, 1.15 * s);
+    if (o.gap !== false) { ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-lw * 2, -w / 2 - lw * 2, L + lw * 4, w + lw * 4, w * 0.4) : ctx.rect(-lw * 2, -w / 2 - lw * 2, L + lw * 4, w + lw * 4); ctx.fill(); }
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = lw; ctx.strokeStyle = ink;
+    // wood cone + graphite tip
+    ctx.fillStyle = '#E8C9A0'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(cone, -w / 2); ctx.lineTo(cone, w / 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#4A4D55'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(cone * 0.34, -w * 0.17); ctx.lineTo(cone * 0.34, w * 0.17); ctx.closePath(); ctx.fill();
+    // painted body with two facet lines
+    ctx.fillStyle = o.color || '#FFD84D'; ctx.beginPath(); ctx.rect(cone, -w / 2, body, w); ctx.fill(); ctx.stroke();
+    ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.moveTo(cone, -w / 6); ctx.lineTo(cone + body, -w / 6); ctx.moveTo(cone, w / 6); ctx.lineTo(cone + body, w / 6); ctx.strokeStyle = '#B8902A'; ctx.stroke(); ctx.globalAlpha = 1; ctx.strokeStyle = ink;
+    // ferrule + eraser
+    const f0 = cone + body; ctx.fillStyle = '#A4A7AF'; ctx.beginPath(); ctx.rect(f0, -w / 2, ferr, w); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(f0 + ferr * 0.35, -w / 2); ctx.lineTo(f0 + ferr * 0.35, w / 2); ctx.moveTo(f0 + ferr * 0.7, -w / 2); ctx.lineTo(f0 + ferr * 0.7, w / 2); ctx.stroke();
+    ctx.fillStyle = '#FF7EB9'; ctx.beginPath(); ctx.moveTo(f0 + ferr, -w / 2); ctx.lineTo(f0 + ferr + eras - w * 0.3, -w / 2); ctx.quadraticCurveTo(f0 + ferr + eras, -w / 2, f0 + ferr + eras, 0);
+    ctx.quadraticCurveTo(f0 + ferr + eras, w / 2, f0 + ferr + eras - w * 0.3, w / 2); ctx.lineTo(f0 + ferr, w / 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawRef(ctx, pr, s) {
+    ctx.save(); ctx.strokeStyle = 'rgba(110,193,255,.55)'; ctx.fillStyle = 'rgba(110,193,255,.75)'; ctx.lineWidth = Math.max(1, s * 0.35);
+    for (let j = 1; j < J; j++) { const p = PARENT[j]; ctx.beginPath(); ctx.moveTo(pr[p * 3], pr[p * 3 + 1]); ctx.lineTo(pr[j * 3], pr[j * 3 + 1]); ctx.stroke(); }
+    for (let j = 0; j < J; j++) { ctx.beginPath(); ctx.arc(pr[j * 3], pr[j * 3 + 1], Math.max(1.5, s * 0.6), 0, 7); ctx.fill(); }
+    ctx.restore();
+  }
+  function mixHex(a, b, t) {
+    const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+    const ch = k => Math.round(((pa >> k) & 255) * (1 - t) + ((pb >> k) & 255) * t);
+    return '#' + ((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1);
+  }
+
+  /* Put a held marker's tip on T (figure space): IK on the wrist, refined so the tip lands. */
+  function writeAt(pose, side, T, w = 1, L = 16, pole) {
+    if (w <= 0) return pose;
+    const base = copyPose(pose); let goal = T;
+    for (let k = 0; k < 3; k++) {
+      copyPose(base, pose);
+      const mk = marker(pose, side, L), wr = get(pose, I[side[0] + 'Wrist']);
+      reach(pose, side, sub(goal, sub(mk.tip, wr)), {weight: w, pole});
+      const err = sub(T, marker(pose, side, L).tip);
+      if (len(err) < 0.3) break;
+      goal = add(goal, mul(err, w));
+    }
+    return pose;
+  }
+  /* Bring a hand to the chin (the "thinking" pose) on top of any move. */
+  function chin(pose, side, w = 1) {
+    if (w <= 0) return pose;
+    const hd = get(pose, I.head), ht = get(pose, I.headTop), up = norm(sub(ht, hd));
+    let hf = [pose.hf[0], pose.hf[1], pose.hf[2]]; hf = norm(sub(hf, mul(up, dot(hf, up))));
+    const c = lerp3(hd, ht, 0.52), sideV = norm(cross(up, hf)), sgn = side[0] === 'l' ? 1 : -1;
+    const T = add(add(add(c, mul(up, -13)), mul(hf, 7)), mul(sideV, sgn * 2));
+    return reach(pose, side, T, {weight: w});
+  }
+
+  // ------------------------------------------------------------------ pen writing (single-line fonts)
+  /* Lay out text in a single-line pen font. o: {x, y (left of the baseline, px), size (cap height,
+     px), track (extra spacing, x cap height), speed (px/s), lift (min s between strokes), t0 (s)}.
+     Returns {strokes: [{pts, len, t0, t1}], dur, box}: the exact paths a marker tip follows. */
+  function penText(font, text, o = {}) {
+    if (!font.capH) {
+      const H = font.glyphs.H || font.glyphs.E; let lo = 0;
+      if (H) for (const st of H[1]) for (let k = 1; k < st.length; k += 2) lo = Math.min(lo, st[k]);
+      font.capH = -lo || font.em * 0.7;
+    }
+    const k = (o.size || 60) / font.capH, speed = o.speed || 520, out = [];
+    let cx = o.x || 0; const by = o.y || 0; let t = o.t0 || 0, last = null;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const ch of text) {
+      const g = font.glyphs[ch] || font.glyphs['?'];
+      if (ch === ' ' || !g) { cx += (o.size || 60) * 0.45; continue; }
+      for (const st of g[1]) {
+        const pts = [];
+        for (let i = 0; i < st.length; i += 2) {
+          const px = cx + st[i] * k, py = by + st[i + 1] * k; pts.push([px, py]);
+          x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+        }
+        let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        if (last) { const gap = Math.hypot(pts[0][0] - last[0], pts[0][1] - last[1]); t += Math.max(o.lift || 0.07, gap / (speed * 1.8)); }
+        out.push({pts, len: L, t0: t, t1: t + Math.max(0.05, L / speed)});
+        t = out[out.length - 1].t1; last = pts[pts.length - 1];
+      }
+      cx += g[0] * k + (o.track || 0) * (o.size || 60);
+    }
+    return {strokes: out, t0: o.t0 || 0, dur: t - (o.t0 || 0), end: t, box: {x0, y0, x1, y1}};
+  }
+  const easeIO = u => u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+  /* Where the pen is at time t: {x, y, down}. Between strokes it travels lifted. */
+  function penAt(lay, t) {
+    const S = lay.strokes; if (!S.length) return {x: 0, y: 0, down: false};
+    if (t <= S[0].t0) return {x: S[0].pts[0][0], y: S[0].pts[0][1], down: false, before: true};
+    for (let i = 0; i < S.length; i++) {
+      const s = S[i];
+      if (t < s.t0) { // lifted, travelling from the previous stroke to this one
+        const a = S[i - 1].pts[S[i - 1].pts.length - 1], b = s.pts[0], u = easeIO((t - S[i - 1].t1) / (s.t0 - S[i - 1].t1));
+        return {x: a[0] + (b[0] - a[0]) * u, y: a[1] + (b[1] - a[1]) * u, down: false};
+      }
+      if (t <= s.t1) { const q = along(s, (t - s.t0) / (s.t1 - s.t0)); return {x: q[0], y: q[1], down: true}; }
+    }
+    const e = S[S.length - 1].pts[S[S.length - 1].pts.length - 1];
+    return {x: e[0], y: e[1], down: false, after: true};
+  }
+  function along(s, u) {
+    let need = Math.max(0, Math.min(1, u)) * s.len;
+    for (let i = 1; i < s.pts.length; i++) {
+      const a = s.pts[i - 1], b = s.pts[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (need <= d) { const w = d ? need / d : 0; return [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w]; }
+      need -= d;
+    }
+    return s.pts[s.pts.length - 1];
+  }
+  /* Draw the ink laid down by time t, as a marker line with a little wobble. */
+  function penInk(ctx, lay, t, o = {}) {
+    ctx.save(); ctx.fillStyle = o.color || '#FF7847';
+    const w = o.width || 7, seed = o.seed || 3;
+    lay.strokes.forEach((s, i) => {
+      if (t <= s.t0) return;
+      const u = Math.min(1, (t - s.t0) / (s.t1 - s.t0)); let pts = s.pts;
+      if (u < 1) { const cut = [], need = u * s.len; let acc = 0; cut.push(pts[0]);
+        for (let k = 1; k < pts.length; k++) { const d = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+          if (acc + d >= need) { const ww = d ? (need - acc) / d : 0; cut.push([pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * ww, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * ww]); break; }
+          acc += d; cut.push(pts[k]); }
+        pts = cut; }
+      if (pts.length < 2) return;
+      ribbon(ctx, densify(pts, w * 0.8), w, seed + i, {swell: 0.12, wobble: 0.5});
+    });
+    ctx.restore();
+  }
+  function densify(pts, step) {
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(d / step));
+      for (let k = 1; k <= n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ pencil intro
+  /* Timing of the intro: a pencil flies in, draws the figure, flies off, the figure comes alive.
+     Returns what to draw at time t: {reveal, alive (s since it came alive), pencil: phase}. */
+  function intro(t, o = {}) {
+    const tIn = o.tIn || 0.45, tDraw = o.tDraw || 2.0, tOut = o.tOut || 0.45;
+    const reveal = Math.max(0, Math.min(1, (t - tIn) / tDraw));
+    const phase = t < tIn ? 'in' : t < tIn + tDraw ? 'draw' : t < tIn + tDraw + tOut ? 'out' : 'gone';
+    return {reveal, phase, k: phase === 'in' ? t / tIn : phase === 'out' ? (t - tIn - tDraw) / tOut : 0,
+      alive: t - (tIn + tDraw + tOut * 0.5), end: tIn + tDraw + tOut};
+  }
+  /* Draw the intro pencil for this frame. pen = draw(...).pen; from/to = off-screen points. */
+  function introPencil(ctx, I0, pen, o = {}) {
+    if (I0.phase === 'gone' || !pen) return;
+    const off = o.offscreen || [pen[0] + 600, pen[1] - 700], ease = u => 1 - Math.pow(1 - u, 3), easeIn = u => u * u * u;
+    let x = pen[0], y = pen[1];
+    if (I0.phase === 'in') { const e = ease(I0.k); x = off[0] + (pen[0] - off[0]) * e; y = off[1] + (pen[1] - off[1]) * e; }
+    if (I0.phase === 'out') { const e = easeIn(I0.k); x = pen[0] + (off[0] - pen[0]) * e; y = pen[1] + (off[1] - pen[1]) * e; }
+    const lift = (o.penUp || 0) * 12 * (o.s || 1);
+    const wob = Math.sin((o.time || 0) * 11) * 0.05 + (I0.phase === 'in' ? -0.25 * (1 - I0.k) : I0.phase === 'out' ? 0.35 * I0.k : 0);
+    pencil(ctx, x + lift * 0.3, y - lift, -1.08 + wob, (o.len || 120) * (o.s || 1), {s: (o.s || 1) * 1.9, ink: o.ink, bg: o.bg});
+  }
+
+  G.Stickman = {NAMES, I, J, MASK, load, sample, place, xform, mix, track, reach, writeAt, chin, lookAt, marker, project,
+    unproject, P3, draw, newPose, copyPose, get, set, rootOf, spline, ribbon, penText, penAt, penInk,
+    face, faceMix, faceAt, blinkAt, dynamics, pencil, intro, introPencil, cut, polyLen, EXPR, HAIR, moves: () => MOVES, info: n => MOVES[n],
+    get fps() { return FPS; }, get bone() { return BONE; }};
+})(typeof window !== 'undefined' ? window : globalThis);

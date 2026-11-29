@@ -96,6 +96,14 @@ Read on demand, not up front:
 - Keep chat replies short. Put the deliverables in files and the page.
 - When the user states a preference (voice, pacing, colours, a recurring segment), add it to
   `brand/brand.json` or this file's Rules so the next video follows it.
+- **The cast is the stickman Kai** (`reference/stickman.md`, `engine/stickman.js`):
+  - Moves are traced from real motion capture (`motion/library.json`).
+  - Limbs are smooth curves, with 17 facial expressions and springy hair.
+  - Contacts are exact through IK.
+  - A pencil draws him on in the intro.
+  - Preview the moves with `bin/motion_preview.py`.
+  - Wiring it into `engine.js` (replacing the v2 rig) is the next step, once the user
+    approves the preview.
 
 ## Setup (first run on a new machine)
 
