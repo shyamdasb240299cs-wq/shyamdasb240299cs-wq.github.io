@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Channel art for "Sketchy Stickman", drawn with the same engine as the videos (stickman.js, house fonts).
-//   node bin/channel_art.cjs <out_dir>
-// Writes icon-1-head.jpg, icon-2-sketch.jpg, icon-3-peek.jpg (800×800, circle-safe), icons-preview.jpg,
-// and banner.jpg (2560×1440; the name sits inside YouTube's 1546×423 safe area).
+//   node bin/channel_art.cjs <out_dir> [--size 2048]
+// Writes the icon options icon-1-head, icon-2-sketch, icon-3-peek, icon-4-head-hair as PNG and JPG at --size
+// (default 800; the drawing is resolution-independent, circle-safe), icons-preview.jpg, and banner.png/.jpg
+// (2560×1440, YouTube's banner size; the name sits inside its 1546×423 safe area).
 const fs = require('fs'), path = require('path');
 const {chromium} = require('playwright');
 const SKILL = path.resolve(__dirname, '..');
 (async () => {
   const out = path.resolve(process.argv[2] || 'channel-art'); fs.mkdirSync(out, {recursive: true});
+  const ai = process.argv.indexOf('--size'), SIZE = ai > 0 ? +process.argv[ai + 1] : 800;
   const lib = fs.readFileSync(path.join(SKILL, 'motion/library.json'), 'utf8');
   const fontDir = path.join(SKILL, 'engine/fonts'), fontCss = fs.readFileSync(path.join(fontDir, 'fonts.css'), 'utf8').replace(/url\('([^']+)'\)/g, (m, f) => `url('file://${path.join(fontDir, f)}')`);
   const host = `<!doctype html><html><head><style>${fontCss}</style></head><body style="margin:0"><canvas id=c></canvas>
@@ -41,8 +43,9 @@ function figureAt(x, move, t, hx, hy, s, style, o = {}) {
   return K.draw(x, p, V, Object.assign({}, MASCOT, {shadow: false}, style), o.n || 3, null);
 }
 function pencil(x, tx, ty, ang, L, s) { K.pencil(x, tx, ty, ang, L, {s, ink: C.ink, bg: C.bg, color: '#FFD84D', thick: 1.3}); }
-window.icon = (kind) => {
-  const c = document.getElementById('c'); c.width = c.height = 800; const x = c.getContext('2d'); board(x, 800, 800, kind * 7);
+window.icon = (kind, size, type) => { // drawn in an 800×800 design space, rendered at size×size
+  const c = document.getElementById('c'); c.width = c.height = size; const x = c.getContext('2d'); board(x, size, size, kind * 7);
+  x.setTransform(size / 800, 0, 0, size / 800, 0, 0);
   x.save(); x.beginPath(); x.arc(400, 400, 400, 0, 7); x.clip();
   if (kind === 1 || kind === 4) { // the mascot's head and shoulders, winking (4: with orange hair)
     sketchCircle(x, 400, 400, 352, 'rgba(255,120,71,0.35)', 6, 11);
@@ -64,13 +67,13 @@ window.icon = (kind) => {
       for (let f = -1; f <= 1; f++) { x.beginPath(); x.moveTo(hx + f * 14, ledge - 14); x.lineTo(hx + f * 15, ledge + 16); x.stroke(); } }
   }
   x.restore();
-  return c.toDataURL('image/jpeg', 0.95);
+  return type === 'png' ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.97);
 };
 window.preview = (urls) => new Promise(res => { const c = document.getElementById('c'); c.width = 2080; c.height = 620; const x = c.getContext('2d'); x.fillStyle = '#0E0F12'; x.fillRect(0, 0, 2080, 620);
   let n = 0; urls.forEach((u, i) => { const im = new Image(); im.onload = () => { x.save(); x.beginPath(); x.arc(260 + i * 520, 280, 220, 0, 7); x.clip(); x.drawImage(im, 40 + i * 520, 60, 440, 440); x.restore();
     x.fillStyle = '#A4A7AF'; x.font = '700 34px ' + FH; x.textAlign = 'center'; x.fillText(['1 · head', '2 · sketch', '3 · peek', '4 · head + hair'][i], 260 + i * 520, 560);
     x.save(); x.beginPath(); x.arc(470 + i * 520, 470, 40, 0, 7); x.clip(); x.drawImage(im, 430 + i * 520, 430, 80, 80); x.restore(); if (++n === urls.length) res(c.toDataURL('image/jpeg', 0.92)); }; im.src = u; }); });
-window.banner = () => {
+window.banner = (type) => {
   const W = 2560, H = 1440, c = document.getElementById('c'); c.width = W; c.height = H; const x = c.getContext('2d'); board(x, W, H, 99);
   // faint doodles outside the safe area (seen on desktop and TV)
   x.save(); x.globalAlpha = 0.16;
@@ -96,8 +99,7 @@ window.banner = () => {
   const p = K.sample('idle', 0.6); K.place(p, 0, 0); K.lookAt(p, [10, 150, 500], 1);
   const V = {x: ix, y: base + 2, s, yaw: 0};
   K.draw(x, p, V, Object.assign({}, MASCOT, {width: 9, head: 18, face: 'happy', gap: 0.9, far: 0.9, shadow: false, props: [{type: 'pencil', hand: 'r', len: 26}]}), 2, null);
-  // tagline
-  return c.toDataURL('image/jpeg', 0.94);
+  return type === 'png' ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.97);
 };
 </script></body></html>`;
   const tmp = path.join(out, '.host.html'); fs.writeFileSync(tmp, host);
@@ -105,9 +107,11 @@ window.banner = () => {
   await pg.goto('file://' + tmp); await pg.evaluate(() => window.ready);
   const save = (name, url) => fs.writeFileSync(path.join(out, name), Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
   const icons = [];
-  for (const [k, name] of [[1, 'icon-1-head.jpg'], [2, 'icon-2-sketch.jpg'], [3, 'icon-3-peek.jpg'], [4, 'icon-4-head-hair.jpg']]) { const u = await pg.evaluate(k => window.icon(k), k); save(name, u); icons.push(u); }
+  for (const [k, name] of [[1, 'icon-1-head'], [2, 'icon-2-sketch'], [3, 'icon-3-peek'], [4, 'icon-4-head-hair']]) {
+    save(name + '.png', await pg.evaluate(([k, n]) => window.icon(k, n, 'png'), [k, SIZE]));
+    const u = await pg.evaluate(([k, n]) => window.icon(k, n, 'jpg'), [k, SIZE]); save(name + '.jpg', u); icons.push(u); }
   save('icons-preview.jpg', await pg.evaluate(u => window.preview(u), icons));
-  save('banner.jpg', await pg.evaluate(() => window.banner()));
+  save('banner.png', await pg.evaluate(() => window.banner('png'))); save('banner.jpg', await pg.evaluate(() => window.banner('jpg')));
   await b.close(); fs.rmSync(tmp);
   console.log(errs.length ? 'ERRORS:\n' + errs.join('\n') : 'ok ' + out);
 })().catch(e => { console.error(e); process.exit(2); });
