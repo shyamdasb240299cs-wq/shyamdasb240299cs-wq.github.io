@@ -74,6 +74,23 @@ Loops carry `travel` and `speed` (cm/s): walk 105, happy walk 150, run 356, snea
   - `introPencil(ctx, I, out.pen, {s, penUp})` draws the pencil at the pen point.
   - Wake him with a squash pop, then surprised → joy.
 
+## Solid contact (no passing through things)
+The user rejected a lift where Kai's legs seemed to go into the box (Nov 29, 2026). Props are
+solids, and these rules keep him out of them:
+- `capsules(pose)` gives each body part a thickness: torso 4.5 cm, legs 3.2 cm, arms 2.6 cm,
+  head = the drawn head.
+- `clearBox(pose, {C, h}, {view, contact})` pushes a box forward until no part except the
+  contact parts is inside it. With `view`, it also clears the legs, torso and head on screen,
+  because a thin line that disappears behind a box reads as going into it.
+- `grip(pose, side, box, w, {face})` puts the palm on a side face, or on the back face when
+  pushing, at the point nearest the recording.
+- `groundFeet` keeps the feet on the floor in every sampled pose.
+- `chin()` rests the hand against the drawn head.
+- Draw boxes as extras with `solid: {C, h}`. Any stroke that overlaps a solid on screen is
+  drawn in front of it or behind it by its real depth there.
+- Shoot box handling near profile (yaw 70–80). Rest the box in front of the shins. Anchor it to
+  the hands at the grab, keep the same offset while it is held, and run `clearBox` on every frame.
+
 ## Rules for using the cast in a Short
 - Always draw Kai with this module; don't hand-animate limbs.
 - Pick the move that matches the beat. Cross-fade with `track`.

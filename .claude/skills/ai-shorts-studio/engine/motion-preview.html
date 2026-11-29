@@ -195,15 +195,15 @@ footer p { max-width: 90ch; }
     <div class="sec-head">
       <span class="eyebrow">Hands on</span>
       <h2 id="h-hands">He touches things for real</h2>
-      <p class="lead">The pencil tip sits exactly on the ink it lays down. Hands grip the sides of the box. A pointing finger lines up with what it points at. Recorded motion moves the body, and a small inverse-kinematics fix puts each hand exactly on its target.</p>
+      <p class="lead">Objects are solid. His body has thickness, and before every frame is drawn the box is kept clear of his legs, torso and head, so nothing passes through it. Anything that crosses the box on screen is drawn in front of it or behind it by its real 3D depth. His palms sit flat on its faces, the pencil tip sits on the ink it lays down, and a pointing finger lines up with its target.</p>
     </div>
     <div class="scenes">
       <div class="scene"><div class="stage"><canvas id="scWrite" aria-label="Kai writes on the board with a pencil, then points at what he wrote"></canvas></div>
         <h3>Writes, then points at it</h3><p>Letters come from a single-stroke pen font, so the pencil traces every real stroke while the body moves from a chalkboard-writing recording.</p></div>
       <div class="scene"><div class="stage"><canvas id="scBox" aria-label="Kai squats, lifts a box, carries it and sets it down"></canvas></div>
-        <h3>Lifts, carries, sets down</h3><p>The box rests on the floor until his hands reach it, rides between his palms while he walks, and lands where he puts it.</p></div>
+        <h3>Lifts, carries, sets down</h3><p>The box rests in front of his shins. He squats with his knees outside it, grips its side faces, carries it clear of his legs and sets it down where he stops.</p></div>
       <div class="scene"><div class="stage"><canvas id="scToss" aria-label="Kai tosses a box onto a stack and cheers"></canvas></div>
-        <h3>Tosses onto the stack</h3><p>The box leaves his hands at the real release moment, flips once in the air and lands square on the stack.</p></div>
+        <h3>Tosses onto the stack</h3><p>He holds the box clear of his chest and lets go at the moment the recorded throw releases. It flips once and lands square on the stack.</p></div>
       <div class="scene"><div class="stage"><canvas id="scPoint" aria-label="Kai points at a card, then thinks with his hand on his chin"></canvas></div>
         <h3>Points, then thinks</h3><p>The finger aims at the card wherever it is, his head turns to look, and then his hand goes to his chin.</p></div>
     </div>
@@ -241,7 +241,7 @@ footer p { max-width: 90ch; }
     <div class="cols">
       <div><h3>Traced, not puppeteered</h3><p>The old rig swung straight segments around hinges, so it looked mechanical. Now every bone direction comes from a recording of a real body, including the small weight shifts, follow-through and overlap. Kai's proportions stay the same in every move.</p></div>
       <div><h3>Drawn like a cartoon</h3><p>Limbs are smooth curves through the joints, so there are no hinges. Far limbs are a shade dimmer, and lines that cross get a small gap. The ink boils 12 times a second. Switch Frames to On twos for classic hand-drawn timing: 15 drawings a second, each shown twice.</p></div>
-      <div><h3>Alive on top</h3><p>Hair hangs on springs and swings with his head. Jumps stretch and land with a squash. Fast hands leave speed lines. He blinks, his gaze follows targets, and his face changes with the beat of the voiceover.</p></div>
+      <div><h3>Alive and solid</h3><p>Hair hangs on springs and swings with his head. Jumps stretch and land with a squash. Fast hands leave short speed lines. His feet never sink into the floor, he never passes through a prop, and his face changes with the beat of the voiceover.</p></div>
     </div>
   </section>
 </main>
@@ -463,65 +463,84 @@ function buildWrite() {
 }
 
 // ------------------------------------------------------------ scene: lift, carry, set down
+/* The box is a solid: it rests clear of his shins, rides clear of his body while he grips its
+   side faces, and lands where he sets it down. Nothing passes through it, in 3D or on screen. */
+const pelvisX = p => (K.get(p, K.I.lHip)[0] + K.get(p, K.I.rHip)[0]) / 2;
+const handsMid = p => { const l = hand(p, 'l'), r = hand(p, 'r'); return [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2]; };
+function heldBox(tr, view, B, t0, t1, tSet, opt = {}) {
+  // anchor the box to the hands at the grab, clear it of the body for every frame it is held,
+  // and keep it resting (clear) before the grab and after the set-down
+  const h = [B / 2, B / 2, B / 2], pre = [], post = [];
+  const at = t => tr(t);
+  let C0 = (() => { const p = at(t0), m = handsMid(p); return [pelvisX(p), opt.rest ? B / 2 : m[1], m[2] + B * 0.3]; })();
+  const clear = (p, C) => K.clearBox(p, {C, h}, {view, contact: ['hand', 'forearm', 'arm'], margin: 2});
+  if (opt.rest) for (let t = opt.restFrom; t <= t0 + 1e-6; t += 1 / 30) C0 = clear(at(t), C0); // the floor phase
+  C0 = clear(at(t0), C0);
+  const p0 = at(t0), m0 = handsMid(p0), off = [C0[0] - pelvisX(p0), C0[1] - m0[1], C0[2] - m0[2]];
+  const cache = new Map();
+  const boxAt = t => {
+    if (t <= t0) return C0;
+    const tt = Math.min(t, t1), key = Math.round(tt * 240);
+    if (cache.has(key)) return cache.get(key);
+    const p = at(tt), m = handsMid(p);
+    let C = [pelvisX(p) + off[0], m[1] + off[1], m[2] + off[2]];
+    if (tSet != null && tt >= tSet) C[1] = Math.max(C[1], B / 2);
+    C = clear(p, C); cache.set(key, C); return C;
+  };
+  return {h, boxAt, C0};
+}
 function buildBox() {
   const tr = K.track([{move: 'idle', from: 0.5, dur: 0.6, fade: 0}, {move: 'pick_up', fade: 0.3}, {move: 'carry', dur: 1.95, fade: 0.35}, {move: 'pick_up', reverse: true, fade: 0.35}, {move: 'cheer', fade: 0.3}, {move: 'idle', from: 1, dur: 1.4, fade: 0.4}]);
-  const sg = tr.segments, cyc = tr.duration, B = 40, TG = 0.8, durP = K.info('pick_up').dur;
+  const sg = tr.segments, cyc = tr.duration, B = 38, TG = 0.8, durP = K.info('pick_up').dur;
   const tGrab = sg[1].t0 + TG, tRel = sg[3].t0 + durP - TG;
-  const mid = p => { const l = hand(p, 'l'), r = hand(p, 'r'); return [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2]; };
-  const FWD = 11; // box centre sits ahead of the hands' recorded grip (the recorded box was smaller)
-  const mg = mid(tr(tGrab)), off = [0, B / 2 - mg[1], FWD];
-  const C0 = [mg[0], B / 2, mg[2] + FWD], mr = mid(tr(tRel)), C1 = [mr[0] + off[0], B / 2, mr[2] + off[2]];
-  const held = t => t >= tGrab && t <= tRel;
-  const boxC = (t, base) => { if (t < tGrab) return C0; if (t > tRel) return C1; const m = mid(base); return [m[0] + off[0], m[1] + off[1], m[2] + off[2]]; };
-  const f = (t, out) => {
-    const p = tr(t, out);
-    const w = smooth((t - (tGrab - 0.18)) / 0.18) * (1 - smooth((t - tRel) / 0.18));
-    if (w > 0) { const C = boxC(clamp(t, tGrab, tRel), p), m = mid(p);
-      K.reach(p, 'l', [C[0] + B / 2 + 2.5, m[1], C[2]], {weight: w}); K.reach(p, 'r', [C[0] - B / 2 - 2.5, m[1], C[2]], {weight: w}); }
+  let solver = null, solverKey = '';
+  const getSolver = view => { const key = view.yaw + ':' + view.s.toFixed(3); if (key !== solverKey) { solverKey = key; solver = heldBox(tr, view, B, tGrab, tRel, tRel - 0.05, {rest: true, restFrom: sg[1].t0}); } return solver; };
+  const f = (view) => (t, out) => {
+    const p = tr(t, out), sv = getSolver(view);
+    const w = smooth((t - (tGrab - 0.2)) / 0.2) * (1 - smooth((t - tRel) / 0.2));
+    if (w > 0) { const box = {C: sv.boxAt(clamp(t, tGrab, tRel)), h: sv.h}; K.grip(p, 'l', box, w); K.grip(p, 'r', box, w); }
     return p;
   };
   makeView($('scBox'), (ctx, t, v) => {
-    const u = t % cyc, s = v.h * 0.56 / 175, gy = v.h * 0.9, view = {x: v.w * 0.2, y: gy, s, yaw: viewYaw(62)};
+    const u = t % cyc, s = v.h * 0.56 / 175, gy = v.h * 0.9, view = {x: v.w * 0.18, y: gy, s, yaw: viewYaw(78)};
     ground(ctx, v, gy, 0, u);
-    const T = tq(u), base = tr(T), C = boxC(T, base);
+    const sv = getSolver(view), T = tq(u), C = sv.boxAt(T), solid = {C, h: sv.h};
     shadowAt(ctx, view, C, B, 0.3 * (C[1] < B ? 1 : 0.6));
     const z = K.P3(view, C)[2];
     const face = K.faceAt([[0, 'neutral'], [sg[1].t0 + 0.3, 'focused'], [sg[2].t0 + 0.2, 'happy'], [sg[3].t0 + 0.4, 'focused'], [sg[4].t0, 'joy'], [sg[5].t0 + 0.3, 'proud', 0.3]], u);
-    kai(ctx, f, u, view, {style: {face, extras: [{z, draw: c => cubeDraw(c, view, C, B, {label: 'v4', seed: drawingNo(u)})}]}});
+    kai(ctx, f(view), u, view, {style: {face, extras: [{z, solid, draw: c => cubeDraw(c, view, C, B, {label: 'v4', seed: drawingNo(u)})}]}});
   });
 }
 
 // ------------------------------------------------------------ scene: toss onto a stack
 function buildToss() {
   const tr = K.track([{move: 'toss', from: 0, rate: 0, dur: 0.7, fade: 0}, {move: 'toss', fade: 0}, {move: 'cheer', fade: 0.3}, {move: 'idle', from: 1.5, dur: 1.4, fade: 0.4}]);
-  const sg = tr.segments, cyc = tr.duration + 0.3, B = 38, TR = 0.9, tRel = sg[1].t0 + TR, FLY = 0.62, g = 980;
-  const mid = p => { const l = hand(p, 'l'), r = hand(p, 'r'); return [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2]; };
-  const stackX = 0, stackZ = 150, top = [stackX, B * 2 + B / 2, stackZ];
-  const Cr = mid(tr(tRel));
-  const vel = [(top[0] - Cr[0]) / FLY, (top[1] - Cr[1] + 0.5 * g * FLY * FLY) / FLY, (top[2] - Cr[2]) / FLY];
-  const boxAt = (t, base) => {
-    if (t <= tRel) { const m = mid(base); return {C: m, rot: 0, sq: 1, held: true}; }
-    const tau = t - tRel;
+  const sg = tr.segments, cyc = tr.duration + 0.3, B = 36, TR = 0.9, tRel = sg[1].t0 + TR, FLY = 0.62, g = 980;
+  const stackX = 0, stackZ = 155, top = [stackX, B * 2 + B / 2, stackZ];
+  let solver = null, solverKey = '';
+  const getSolver = view => { const key = view.yaw + ':' + view.s.toFixed(3); if (key !== solverKey) { solverKey = key; solver = heldBox(tr, view, B, 0, tRel); solver.Cr = solver.boxAt(tRel);
+      const Cr = solver.Cr; solver.vel = [(top[0] - Cr[0]) / FLY, (top[1] - Cr[1] + 0.5 * g * FLY * FLY) / FLY, (top[2] - Cr[2]) / FLY]; } return solver; };
+  const boxAt = (t, sv) => {
+    if (t <= tRel) return {C: sv.boxAt(t), rot: 0, sq: 1, held: true};
+    const tau = t - tRel, Cr = sv.Cr, vel = sv.vel;
     if (tau < FLY) return {C: [Cr[0] + vel[0] * tau, Cr[1] + vel[1] * tau - 0.5 * g * tau * tau, Cr[2] + vel[2] * tau], rot: -Math.PI * 2 * smooth(tau / FLY), sq: 1};
     const land = tau - FLY; return {C: top, rot: 0, sq: land < 0.3 ? 1 - 0.18 * Math.exp(-land * 9) * Math.cos(land * 22) : 1, landed: true};
   };
-  const f = (t, out) => {
-    const p = tr(t, out); const w = 1 - smooth((t - tRel) / 0.12);
-    if (w > 0) { const m = mid(p); K.reach(p, 'l', [m[0] + B / 2 + 2, m[1], m[2]], {weight: w}); K.reach(p, 'r', [m[0] - B / 2 - 2, m[1], m[2]], {weight: w}); }
+  const f = view => (t, out) => {
+    const p = tr(t, out), sv = getSolver(view), w = 1 - smooth((t - tRel) / 0.1);
+    if (w > 0) { const box = {C: sv.boxAt(Math.min(t, tRel)), h: sv.h}; K.grip(p, 'l', box, w); K.grip(p, 'r', box, w); }
     return p;
   };
   makeView($('scToss'), (ctx, t, v) => {
-    const u = t % cyc, s = v.h * 0.5 / 175, gy = v.h * 0.9, view = {x: v.w * 0.2, y: gy, s, yaw: viewYaw(60)};
+    const u = t % cyc, s = v.h * 0.5 / 175, gy = v.h * 0.9, view = {x: v.w * 0.17, y: gy, s, yaw: viewYaw(70)};
     ground(ctx, v, gy, 0, u);
-    const T = tq(u), base = tr(T), bx = boxAt(T, base);
+    const sv = getSolver(view), T = tq(u), bx = boxAt(T, sv);
     const appear = smooth(u / 0.25), gone = 1 - smooth((u - (cyc - 0.45)) / 0.35);
-    // the stack
     for (let i = 0; i < 2; i++) { const C = [stackX, B / 2 + i * B, stackZ]; if (!i) shadowAt(ctx, view, C, B); cubeDraw(ctx, view, C, B, {seed: 40 + i, label: i ? '' : 'v3'}); }
     if (!bx.held && !bx.landed) shadowAt(ctx, view, bx.C, B * 0.8, 0.18);
-    const z = K.P3(view, bx.C)[2];
+    const z = K.P3(view, bx.C)[2], solid = {C: bx.C, h: [B / 2, B / 2, B / 2]};
     const face = K.faceAt([[0, 'focused'], [tRel - 0.05, 'excited', 0.1], [sg[2].t0 + 0.2, 'joy'], [sg[3].t0 + 0.4, 'proud', 0.3]], u);
-    kai(ctx, f, u, view, {style: {face, extras: [{z: bx.landed ? -1e9 : z, draw: c => cubeDraw(c, view, bx.C, B * appear, {label: 'v4', seed: 9, rot: bx.rot, squash: bx.sq, alpha: gone})}]}});
-    if (bx.landed) { /* drawn above: keep the landed box on the stack in front of the scenery */ }
+    kai(ctx, f(view), u, view, {style: {face, extras: [{z, solid, draw: c => cubeDraw(c, view, bx.C, B * appear, {label: 'v4', seed: 9, rot: bx.rot, squash: bx.sq, alpha: gone})}]}});
   });
 }
 
@@ -596,8 +615,38 @@ function moveFn(name) {
   }
   return (fnCache[name] = fn);
 }
+/* Moves that handle a box show the box, solved the same way as the scenes: solid, gripped,
+   never passed through. */
+const BOX_MOVES = {carry: {B: 36}, pick_up: {B: 36, grab: 0.8}, toss: {B: 34, release: 0.9}, push: {B: 62, push: true}};
+const propCache = {};
+function moveProp(name, view) {
+  const spec = BOX_MOVES[name]; if (!spec) return null;
+  const key = name + ':' + view.yaw + ':' + view.s.toFixed(3);
+  if (propCache[key]) return propCache[key];
+  const m = K.info(name), f = moveFn(name), B = spec.B, h = [B / 2, B / 2, B / 2];
+  const per = t => m.loop ? ((t % m.dur) + m.dur) % m.dur : t;
+  let sv;
+  if (spec.push) {
+    // a big crate on the floor; palms flat on its near face
+    const cache = new Map();
+    sv = {h, boxAt: t => { const tt = per(t), k = Math.round(tt * 120); if (cache.has(k)) return cache.get(k);
+      const p = f(tt), l = hand(p, 'l'), r = hand(p, 'r');
+      let C = [pelvisX(p), B / 2, Math.max(l[2], r[2]) + 2.8 + B / 2];
+      C = K.clearBox(p, {C, h}, {view, contact: ['hand', 'forearm', 'arm'], margin: 1.5}); cache.set(k, C); return C; }};
+  } else if (m.loop) {
+    const base = heldBox(f, view, B, 0, m.dur);
+    sv = {h, boxAt: t => base.boxAt(per(t))};
+  } else {
+    const t0 = spec.grab != null ? spec.grab : 0, t1 = spec.release != null ? spec.release : m.dur;
+    sv = heldBox(f, view, B, t0, t1, null, spec.grab != null ? {rest: true, restFrom: 0} : {});
+    if (spec.release != null) { const Cr = sv.boxAt(t1), p1 = f(t1 + 0.04), p0 = f(t1 - 0.04), m1 = handsMid(p1), m0 = handsMid(p0);
+      sv.vel = [(m1[0] - m0[0]) / 0.08, Math.max(150, (m1[1] - m0[1]) / 0.08 + 260), Math.max(160, (m1[2] - m0[2]) / 0.08 + 180)]; sv.Cr = Cr; }
+  }
+  return (propCache[key] = Object.assign(sv, {spec, B}));
+}
 function drawMove(ctx, t, v, name, o = {}) {
-  const m = K.info(name), f = moveFn(name);
+  const m = K.info(name);
+  let f = moveFn(name);
   const s = (o.s || v.h * 0.6 / 175), gy = o.gy || v.h * 0.88, view = {x: o.x || v.w / 2, y: gy, s, yaw: viewYaw(m.view)};
   ground(ctx, v, gy, m.loop && m.speed > 20 ? m.speed * s * Math.abs(Math.sin(view.yaw * Math.PI / 180)) : 0, t);
   const u = m.loop ? t % m.dur : t % f.cyc;
@@ -605,7 +654,27 @@ function drawMove(ctx, t, v, name, o = {}) {
   const talk = TALK[name] ? talkAt(t) * TALK[name] : 0;
   let handShape = null; const ph = POINT_HAND[name];
   if (ph && extension(f(tq(t)), ph) > 0.8) handShape = {[ph]: 'point'};
-  return kai(ctx, f, t, view, {style: {face, talk, handShape}, noOnion: o.noOnion});
+  let extras = null;
+  const pr = moveProp(name, view);
+  if (pr) {
+    const sp = pr.spec, base = f, B = pr.B, h = pr.h;
+    const clip = tt => m.loop ? tt : Math.min(((tt % f.cyc) + f.cyc) % f.cyc, m.dur);
+    const held = tt => { const c = clip(tt); return sp.push || m.loop || ((sp.grab == null || c >= sp.grab - 0.2) && (sp.release == null || c <= sp.release + 0.1)); };
+    const wOf = tt => { const c = clip(tt); if (sp.push || m.loop) return 1;
+      let w = 1; if (sp.grab != null) w *= smooth((c - (sp.grab - 0.2)) / 0.2); if (sp.release != null) w *= 1 - smooth((c - sp.release) / 0.1); return w; };
+    f = (tt, out) => { const p = base(tt, out); const w = wOf(tt); if (w > 0 && held(tt)) {
+        const box = {C: pr.boxAt(clip(tt)), h}; const go = sp.push ? {face: 'back'} : {}; K.grip(p, 'l', box, w, go); K.grip(p, 'r', box, w, go); } return p; };
+    f.cyc = base.cyc;
+    const T = tq(t), c = clip(T);
+    let C = pr.boxAt(c), rot = 0, alpha = 1;
+    if (sp.release != null && c > sp.release) { const tau = c - sp.release; C = [pr.Cr[0] + pr.vel[0] * tau, pr.Cr[1] + pr.vel[1] * tau - 490 * tau * tau, pr.Cr[2] + pr.vel[2] * tau]; rot = -tau * 7; alpha = 1 - smooth(tau / 0.5); }
+    if (!m.loop) { const u2 = ((T % f.cyc) + f.cyc) % f.cyc; alpha *= smooth(u2 / 0.25) * (1 - smooth((u2 - (f.cyc - 0.3)) / 0.25)); }
+    if (C[1] - B / 2 < 0) C = [C[0], B / 2, C[2]];
+    const z = K.P3(view, C)[2];
+    if (alpha > 0.01) { shadowAt(ctx, view, C, B, 0.26 * alpha * (C[1] < B ? 1 : 0.6));
+      extras = [{z, solid: {C, h}, draw: c2 => cubeDraw(c2, view, C, B, {seed: 5, rot, alpha, label: sp.push ? '' : 'v4'})}]; }
+  }
+  return kai(ctx, f, t, view, {style: {face, talk, handShape, extras}, noOnion: o.noOnion});
 }
 function buildLibrary() {
   const host = $('library'), moves = K.moves();

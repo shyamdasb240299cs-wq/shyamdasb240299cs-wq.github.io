@@ -61,6 +61,7 @@
       const a = H[i0 * 3 + c], b = i1 < n ? H[i1 * 3 + c] : H[c];
       out.hf[c] = a + (b - a) * w;
     }
+    if (o.ground !== false) groundFeet(out);
     return out;
   }
   /* Shift a pose so its root sits at (x, z) on the floor plane (keeps the height). */
@@ -238,24 +239,22 @@
   /* Smooth curve through points (Catmull-Rom, tension tau), returned as a dense polyline. */
   function spline(pts, tau = 0.5, per = 10) {
     const n = pts.length; if (n < 2) return pts.slice();
-    const out = [];
+    const out = [], D = pts[0].length > 2 && pts.every(p => p.length > 2) ? 3 : 2;
     const tan = i => {
-      if (i === 0) return [(pts[1][0] - pts[0][0]), (pts[1][1] - pts[0][1])];
-      if (i === n - 1) return [(pts[n - 1][0] - pts[n - 2][0]), (pts[n - 1][1] - pts[n - 2][1])];
-      return [(pts[i + 1][0] - pts[i - 1][0]) * tau, (pts[i + 1][1] - pts[i - 1][1]) * tau];
+      const a = i === 0 ? pts[0] : pts[i - 1], b = i === n - 1 ? pts[n - 1] : pts[i + 1], k = i === 0 || i === n - 1 ? 1 : tau;
+      const r = []; for (let c = 0; c < D; c++) r.push((b[c] - a[c]) * k); return r;
     };
     for (let i = 0; i < n - 1; i++) {
       const a = pts[i], b = pts[i + 1], ta = tan(i), tb = tan(i + 1);
       const segL = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const ka = i === 0 ? 1 : segL / (Math.hypot(ta[0], ta[1]) || 1) * 1, kb = i + 1 === n - 1 ? 1 : segL / (Math.hypot(tb[0], tb[1]) || 1) * 1;
-      const m0 = i === 0 ? ta : [ta[0] * Math.min(1, ka), ta[1] * Math.min(1, ka)];
-      const m1 = i + 1 === n - 1 ? tb : [tb[0] * Math.min(1, kb), tb[1] * Math.min(1, kb)];
-      const c1 = [a[0] + m0[0] / 3, a[1] + m0[1] / 3], c2 = [b[0] - m1[0] / 3, b[1] - m1[1] / 3];
+      const ka = i === 0 ? 1 : Math.min(1, segL / (Math.hypot(ta[0], ta[1]) || 1)), kb = i + 1 === n - 1 ? 1 : Math.min(1, segL / (Math.hypot(tb[0], tb[1]) || 1));
+      const c1 = [], c2 = [];
+      for (let c = 0; c < D; c++) { c1.push(a[c] + ta[c] * ka / 3); c2.push(b[c] - tb[c] * kb / 3); }
       const steps = Math.max(2, Math.ceil(per * Math.min(3, segL / 30 + 0.6)));
       for (let k = (i ? 1 : 0); k <= steps; k++) {
-        const t = k / steps, u = 1 - t;
-        out.push([u * u * u * a[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * b[0],
-          u * u * u * a[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * b[1]]);
+        const t = k / steps, u = 1 - t, q = [];
+        for (let c = 0; c < D; c++) q.push(u * u * u * a[c] + 3 * u * u * t * c1[c] + 3 * u * t * t * c2[c] + t * t * t * b[c]);
+        out.push(q);
       }
     }
     return out;
@@ -439,7 +438,7 @@
 
     // ---- items: every stroke of the drawing, in reveal order (ord) and depth (z)
     const items = [];
-    const torsoPts = spline([pelvis, P.spine, P.chest, P.neck, [(P.neck[0] + hc[0]) / 2, Math.max(hc[1] + HR * 0.9, (P.neck[1] + hc[1]) / 2)]], 0.5);
+    const torsoPts = spline([pelvis, P.spine, P.chest, P.neck, [(P.neck[0] + hc[0]) / 2, Math.max(hc[1] + HR * 0.9, (P.neck[1] + hc[1]) / 2), P.neck[2]]], 0.5);
     items.push({id: 'torso', ord: 3, z: (pelvis[2] + P.chest[2]) / 2, pts: torsoPts.slice().reverse(), w: W, line: true});
     for (const sd of ['l', 'r']) {
       const shRoot = L2(P.neck, P[sd + 'Shoulder'], st.shoulder); shRoot[1] += (P.chest[1] - P.neck[1]) * 0.12;
@@ -508,8 +507,8 @@
     if (st.ref) drawRef(ctx, pr, s);
     // ---- motion smears behind fast hands (old-cartoon speed lines)
     if (dyn && st.smear && !rev) for (const sd of 'lr') {
-      const v = dyn.handSpeed[sd]; if (v < 230) continue;
-      const tr = dyn.trails[sd].map(proj); const a = Math.min(0.5, (v - 230) / 600);
+      const v = dyn.handSpeed[sd]; if (v < 300) continue;
+      const tr = dyn.trails[sd].slice(0, 4).map(proj); const a = Math.min(0.34, (v - 300) / 700);
       ctx.save(); ctx.strokeStyle = st.ink; ctx.lineCap = 'round'; ctx.lineWidth = W * 0.28;
       for (const off of [-0.9, 0, 0.9]) {
         ctx.globalAlpha = a * (off ? 0.6 : 1); ctx.beginPath();
@@ -524,6 +523,21 @@
     let ink = st.ink;
     const halo = (pts, w) => { if (st.gap > 0) { ctx.fillStyle = st.bg; ribbon(ctx, pts, w + st.gap * 2 * W, seed + pts.length, {swell: 0, wobble: 0}); } };
     const stroke = (pts, w) => { ctx.fillStyle = ink; if (st.dashed) dashedRibbon(ctx, pts, w, seed, [W * 2.2, W * 1.4]); else ribbon(ctx, pts, w, seed + pts.length * 3, {swell: st.swell}); };
+    // solids (boxes) occlude by real depth: where a stroke overlaps a solid on screen, its depth
+    // there decides whether it is drawn in front of the solid or behind it
+    for (const ex of (st.extras || [])) {
+      if (!ex.solid) continue;
+      const hull = solidHull(ex.solid, proj); ex.hull = hull;
+      for (const it of items) {
+        if (it.extra) continue;
+        const pts = it.line ? it.pts : it.dot ? [it.dot] : it.head ? circ.map(q => [q[0], q[1], hc[2]]).concat([[hc[0], hc[1], hc[2]]]) : [];
+        let n = 0, zsum = 0;
+        for (const q of pts) if (inHull(hull, q[0], q[1])) { n++; zsum += q.length > 2 ? q[2] : it.z; }
+        if (!n) continue;
+        const zo = zsum / n;
+        it.z = zo > ex.z ? Math.max(it.z, ex.z + 1e-3) : Math.min(it.z, ex.z - 1e-3);
+      }
+    }
     items.sort((a, b) => a.z - b.z);
     for (const it of items) {
       if (it.extra) { it.extra.draw(ctx); continue; }
@@ -770,13 +784,20 @@
     return pose;
   }
   /* Bring a hand to the chin (the "thinking" pose) on top of any move. */
-  function chin(pose, side, w = 1) {
+  function chin(pose, side, w = 1, R = DEFAULT_STYLE.head) {
     if (w <= 0) return pose;
     const hd = get(pose, I.head), ht = get(pose, I.headTop), up = norm(sub(ht, hd));
     let hf = [pose.hf[0], pose.hf[1], pose.hf[2]]; hf = norm(sub(hf, mul(up, dot(hf, up))));
-    const c = lerp3(hd, ht, 0.52), sideV = norm(cross(up, hf)), sgn = side[0] === 'l' ? 1 : -1;
-    const T = add(add(add(c, mul(up, -13)), mul(hf, 7)), mul(sideV, sgn * 2));
-    return reach(pose, side, T, {weight: w});
+    const c3 = add(add(lerp3(hd, ht, 0.52), mul(hf, 1.6)), mul(up, 0.5)), sgn = side[0] === 'l' ? 1 : -1, lf = norm(cross(up, hf));
+    // the chin: on the head's outline, low and forward; the hand rests just outside it
+    const dir = norm(add(add(mul(hf, 0.5), mul(up, -0.86)), mul(lf, sgn * 0.12)));
+    const goal = add(c3, mul(dir, R + 3.2)), base = copyPose(pose); let tgt = goal;
+    for (let k = 0; k < 3; k++) {
+      copyPose(base, pose); reach(pose, side, tgt, {weight: w, pole: [sgn * 0.3, -1, 0.2]});
+      const hc = lerp3(get(pose, I[side[0] + 'Wrist']), get(pose, I[side[0] + 'Finger']), 0.42), err = sub(goal, hc);
+      if (len(err) < 0.4) break; tgt = add(tgt, mul(err, 0.9 * w));
+    }
+    return pose;
   }
 
   // ------------------------------------------------------------------ pen writing (single-line fonts)
@@ -861,6 +882,108 @@
     return out;
   }
 
+  // ------------------------------------------------------------------ solids and contact
+  /* solid = {C: [x, y, z], h: [hx, hy, hz]} an axis-aligned box in figure space (cm). */
+  function solidCorners(sd) {
+    const out = [];
+    for (const i of [-1, 1]) for (const j of [-1, 1]) for (const k of [-1, 1]) out.push([sd.C[0] + i * sd.h[0], sd.C[1] + j * sd.h[1], sd.C[2] + k * sd.h[2]]);
+    return out;
+  }
+  function solidHull(sd, proj) {
+    const pts = solidCorners(sd).map(proj).map(q => [q[0], q[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], hi = [];
+    for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+    return lo.slice(0, -1).concat(hi.slice(0, -1));
+  }
+  function inHull(h, x, y) {
+    if (!h || h.length < 3) return false;
+    for (let i = 0; i < h.length; i++) { const a = h[i], b = h[(i + 1) % h.length]; if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0) return false; }
+    return true;
+  }
+  /* Body volumes as capsules {a, b, r, part} (cm). The head is the drawn head (radius R). */
+  function capsules(pose, o = {}) {
+    const g = n => get(pose, I[n]), R = o.head || DEFAULT_STYLE.head;
+    const hd = g('head'), ht = g('headTop'), up = norm(sub(ht, hd));
+    let hf = [pose.hf[0], pose.hf[1], pose.hf[2]]; hf = norm(sub(hf, mul(up, dot(hf, up))));
+    const c3 = add(add(lerp3(hd, ht, 0.52), mul(hf, 1.6)), mul(up, 0.5));
+    const pel = lerp3(g('lHip'), g('rHip'), 0.5), C = [];
+    C.push({a: pel, b: g('chest'), r: 4.5, part: 'torso'}, {a: g('chest'), b: g('neck'), r: 4.5, part: 'torso'}, {a: c3, b: c3, r: R, part: 'head'});
+    for (const sd of 'lr') {
+      const hand = lerp3(g(sd + 'Wrist'), g(sd + 'Finger'), 0.42);
+      C.push({a: g(sd + 'Hip'), b: g(sd + 'Knee'), r: 3.2, part: 'leg'}, {a: g(sd + 'Knee'), b: g(sd + 'Ankle'), r: 3.2, part: 'leg'},
+        {a: g(sd + 'Ankle'), b: g(sd + 'ToeTip'), r: 3.2, part: 'foot'},
+        {a: g(sd + 'Shoulder'), b: g(sd + 'Elbow'), r: 2.6, part: 'arm', side: sd}, {a: g(sd + 'Elbow'), b: g(sd + 'Wrist'), r: 2.6, part: 'forearm', side: sd},
+        {a: hand, b: hand, r: 3, part: 'hand', side: sd});
+    }
+    return C;
+  }
+  function capPoints(c, step = 3) {
+    const L = len(sub(c.b, c.a)), n = Math.max(1, Math.ceil(L / step)), out = [];
+    for (let i = 0; i <= n; i++) out.push(lerp3(c.a, c.b, i / n));
+    return out;
+  }
+  /* Push a box forward (+z, the way the figure faces) until no body part (except the parts
+     named in o.contact) is inside it, and, when o.view is given, until the legs, torso and head
+     no longer overlap it on screen either. Returns the new centre. */
+  function clearBox(pose, box, o = {}) {
+    const contact = o.contact || ['hand', 'forearm'], margin = o.margin == null ? 1.5 : o.margin;
+    const C = box.C.slice(), h = box.h, caps = capsules(pose, o).filter(c => !contact.includes(c.part));
+    let need = 0;
+    for (const c of caps) for (const p of capPoints(c)) {
+      const r = c.r + margin;
+      if (Math.abs(p[0] - C[0]) < h[0] + r && Math.abs(p[1] - C[1]) < h[1] + r) need = Math.max(need, p[2] + r - (C[2] - h[2]));
+    }
+    C[2] += Math.max(0, need);
+    if (o.view) {
+      const screenParts = o.screenParts || ['leg', 'foot', 'torso', 'head'];
+      const sc = caps.filter(c => screenParts.includes(c.part)), P = q => P3(o.view, q);
+      const overlaps = Cz => { const hull = solidHull({C: [C[0], C[1], Cz], h}, P);
+        for (const c of sc) for (const p of capPoints(c, 4)) { const q = P(p), pad = (c.r + margin) * o.view.s;
+          for (const [dx, dy] of [[0, 0], [pad, 0], [-pad, 0], [0, pad], [0, -pad]]) if (inHull(hull, q[0] + dx, q[1] + dy)) return true; }
+        return false; };
+      let extra = 0; const maxExtra = o.maxPush == null ? 30 : o.maxPush;
+      while (extra < maxExtra && overlaps(C[2] + extra)) extra += 1;
+      C[2] += extra;
+    }
+    return C;
+  }
+  /* Put a hand flat on a side face of a box (the face at x = C.x +- hx for the figure's left /
+     right hand), at the point nearest where the recording had it. */
+  function grip(pose, side, box, w = 1, o = {}) {
+    if (w <= 0) return pose;
+    const sgn = side[0] === 'l' ? 1 : -1, C = box.C, h = box.h, inset = o.inset == null ? 3.5 : o.inset;
+    const wr = get(pose, I[side[0] + 'Wrist']);
+    const palm = o.palm == null ? 2.8 : o.palm, cl = (v, c, e) => Math.max(c - e + inset, Math.min(c + e - inset, v));
+    const goal = o.face === 'back'
+      ? [cl(wr[0], C[0], h[0]), cl(wr[1], C[1], h[1]), C[2] - h[2] - palm]   // palms flat on the face towards the body
+      : [C[0] + sgn * (h[0] + palm), cl(wr[1], C[1], h[1]), cl(wr[2], C[2], h[2])];
+    const pole = o.pole || (o.face === 'back' ? [sgn * 0.6, -0.8, -0.1] : [sgn * 0.85, -0.5, -0.25]), base = copyPose(pose);
+    let tgt = goal;
+    for (let k = 0; k < 3; k++) { // the drawn hand sits a little past the wrist: correct for it
+      copyPose(base, pose); reach(pose, side, tgt, {weight: w, pole});
+      const hc = lerp3(get(pose, I[side[0] + 'Wrist']), get(pose, I[side[0] + 'Finger']), 0.42), err = sub(goal, hc);
+      if (len(err) < 0.4) break; tgt = add(tgt, mul(err, 0.9));
+    }
+    return pose;
+  }
+  /* Keep the feet on the floor: lift any foot that dips below it and bend the knee to suit. */
+  function groundFeet(pose, floor = 0) {
+    for (const sd of 'lr') {
+      const jA = I[sd + 'Ankle'], jT = I[sd + 'Toe'], jE = I[sd + 'ToeTip'], jH = I[sd + 'Hip'], jK = I[sd + 'Knee'];
+      const lift = Math.max(0, floor + 3 - pose.p[jT * 3 + 1], floor + 2 - pose.p[jE * 3 + 1], floor + 6 - pose.p[jA * 3 + 1]);
+      if (lift <= 0.05) continue;
+      for (const j of [jA, jT, jE]) pose.p[j * 3 + 1] += lift;
+      const Hp = get(pose, jH), K0 = get(pose, jK), A = get(pose, jA), L1 = BONE[jK], L2 = BONE[jA];
+      let d = sub(A, Hp), D = len(d); D = Math.min(D, (L1 + L2) * 0.999); const u = norm(d);
+      let pv = sub(K0, Hp); pv = sub(pv, mul(u, dot(pv, u))); pv = len(pv) > 1e-3 ? norm(pv) : [0, 0, 1];
+      const a = (L1 * L1 - L2 * L2 + D * D) / (2 * D), hh = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+      set(pose, jK, add(add(Hp, mul(u, a)), mul(pv, hh)));
+    }
+    return pose;
+  }
+
   // ------------------------------------------------------------------ pencil intro
   /* Timing of the intro: a pencil flies in, draws the figure, flies off, the figure comes alive.
      Returns what to draw at time t: {reveal, alive (s since it came alive), pencil: phase}. */
@@ -885,6 +1008,7 @@
 
   G.Stickman = {NAMES, I, J, MASK, load, sample, place, xform, mix, track, reach, writeAt, chin, lookAt, marker, project,
     unproject, P3, draw, newPose, copyPose, get, set, rootOf, spline, ribbon, penText, penAt, penInk,
-    face, faceMix, faceAt, blinkAt, dynamics, pencil, intro, introPencil, cut, polyLen, EXPR, HAIR, moves: () => MOVES, info: n => MOVES[n],
+    face, faceMix, faceAt, blinkAt, dynamics, pencil, intro, introPencil, cut, polyLen, EXPR, HAIR,
+    capsules, clearBox, grip, groundFeet, solidHull, inHull, moves: () => MOVES, info: n => MOVES[n],
     get fps() { return FPS; }, get bone() { return BONE; }};
 })(typeof window !== 'undefined' ? window : globalThis);
