@@ -9,10 +9,10 @@ paid off later by **The Catch**.
 
 | Time | Beat | Spoken (≈ words) | On screen at that moment |
 |---|---|---|---|
-| 0.0–1.6 s | **D**rop | Name + newness verb + headline claim (8–12) | Spec card already fully visible at frame 0. The newness kicker ("JUST RELEASED · SEP 28") is on the card. |
+| 0.0–1.6 s | **D**rop | Name + newness verb + headline claim (8–12) | Model card already fully visible at frame 0 (with a NEW flag and the date), and the character presenting it. The character reacts on the newness word (`cheer`). |
 | 1.6–4.5 s | **P**osition | One comparison the viewer already knows (8–12) | A ladder, versus or timeline slides in; the new model locks into its slot. |
 | 4.5–7.0 s | **P**roof teaser | The single most surprising number (5–8) | Odometer number counting, with source chip ("ElevenLabs says"). |
-| 7.0–8.5 s | **L**oop | An open loop paid off at The Catch (4–8) | Catch chip blinks once in the chapter rail. |
+| 7.0–8.5 s | **L**oop | An open loop paid off at The Catch (4–8) | The character's speech bubble ("…but there's one catch") plus a worried shrug. |
 
 Rules:
 - **The first word is the subject's name** (or "This is…" + name). No "Hey guys", no intro, no
@@ -37,15 +37,17 @@ Rules:
 
 | # | Chapter | Seconds | Job | Typical components |
 |---|---|---|---|---|
-| 1 | DROP | 0–3 | Name, newness, claim | `specCard` (front), kicker |
-| 2 | PLACE | 3–10 | Position against the known | `ladder`, `versus`, `timeline` |
-| 3 | PROOF | 10–22 | 1–2 hard numbers with a source | `number`, `bars`, `quote` |
-| 4 | NEW | 22–32 | What it actually does, shown concretely | `chips`, `terminal`, `chat`, `image`, `list` |
-| 5 | CATCH | 32–40 | One honest limitation (our signature) | `catch` |
-| 6 | VERDICT | 40–48 | Use it for / skip if, plus the loop line | `verdict`, then `specCard` flip with stats |
+| 1 | DROP | 0–3 | Name, newness, claim | `card` at frame 0, character `present` → `cheer` |
+| 2 | PLACE | 3–10 | Position against the known | `box` stack + `toss`, `versus`, `timeline`, `follow` transition |
+| 3 | PROOF | 10–22 | 1–2 hard numbers with a source | `number`, `stamp`, `bars`, `podium` + `hop`, `note` |
+| 4 | NEW | 22–32 | What it actually does, shown concretely | `terminal`, `chat`, `chips` from a `megaphone`, `wave` + `mic`, `image` |
+| 5 | CATCH | 32–40 | One honest limitation (our signature) | `erase` transition → `catch` card, character `strike`s and `shrug`s |
+| 6 | VERDICT | 40–48 | Use it for / skip if, plus the loop line | `slam` + `verdict` with the character ticking boxes, then the `card` with stats + `pullback` ending |
 
-- Every beat change gets a **transition that carries an element** (push, dive, morph, whip,
-  wipe). No empty cuts.
+- The beats are for writing only: **nothing on screen numbers them**. The video should flow
+  as one board.
+- Every beat change gets a **different transition** (follow, pan, whip, dive, scribble, erase,
+  cut). No empty cuts.
 - **Nothing sits still for more than 2.5 s.** Either a new element lands, a number moves, or the
   camera punches in on an emphasised word.
 - The **last line loops**: its final phrase should lead naturally back into the first line

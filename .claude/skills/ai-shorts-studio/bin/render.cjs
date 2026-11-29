@@ -43,7 +43,7 @@ function ffmpeg(args, input) {
       const seg = path.join(tmp, `seg${w}.mp4`); segs[w] = seg;
       const {page} = await bootPage(browser, v, width);
       const codecIn = final ? 'png' : 'mjpeg';
-      await ffmpeg(['-f', 'image2pipe', '-framerate', String(fps), '-c:v', codecIn, '-i', '-', '-c:v', 'libx264', '-preset', final ? 'medium' : 'veryfast', '-crf', final ? '16' : '23', '-pix_fmt', 'yuv420p', '-r', String(fps), seg], async stdin => {
+      await ffmpeg(['-f', 'image2pipe', '-framerate', String(fps), '-c:v', codecIn, '-i', '-', '-c:v', 'libx264', '-preset', final ? 'medium' : 'veryfast', '-crf', final ? '19' : '23', ...(final ? ['-tune', 'animation'] : []), '-pix_fmt', 'yuv420p', '-r', String(fps), seg], async stdin => {
         for (let f = a; f < b; f++) {
           const url = await page.evaluate(([t, ty]) => window.frame(t, ty, .93), [f / fps, final ? 'image/png' : 'image/jpeg']);
           const buf = Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');

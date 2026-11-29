@@ -1,77 +1,101 @@
-# House style: "THE DROP" (working name, rename in `brand/brand.json`)
+# House style: hand-drawn board + outline characters
 
-One look for every video, so a viewer recognises the channel in under a second. The only thing
-that changes per video is the **subject tint**: the launching company's colour, used inside the
-subject's spec card and its highlights. This replaces the reference channel's habit of
-redesigning every video in the company's style.
+The working name is "THE DROP"; rename it in `brand/brand.json`.
 
-## Identity at a glance
+Every video happens on **one big hand-drawn board**. The camera travels across it, and outline
+characters walk around **building the board**: they carry boxes in, toss notes, write the
+headline, cross things out and tick boxes. At the end the camera pulls back to show the whole
+board, then dives into the first shot so the Short loops.
 
-| Element | What it is | Why |
-|---|---|---|
-| **Spec sheet canvas** | Ink background `#0A0D14`, a 60 px engineering grid, small `+` registration ticks, a soft centre glow, slow drift | Reads as "lab notes", distinct from dot-grid whiteboards |
-| **Signal line** | A thin accent line under the chapter rail that **moves with the voiceover's loudness** | Channel signature: "the line that listens" |
-| **Chapter rail** | `01 DROP · 02 PLACE · …` at the top, the current chapter lit and a progress tick | Tells the viewer the video has a structure and an end |
-| **Spec card** | The subject's "trading card": tint header, monogram, name, maker, date, class badge, 4 stat rows | Recurring signature asset; viewers learn to read it |
-| **The Catch** | A red-stamped card with one honest limitation | Credibility, and it gets comments |
-| **Verdict** | "✓ USE IT FOR / ✕ SKIP IF" | Payoff that makes the Short useful |
-| **Captions** | Word-synced, 2–4 words, Inter 800, current word in accent, CAPS words underlined | Readable muted, and consistent |
+How this differs from the reference channel (see `channel-patterns.md`):
 
-## Colour
+| Reference channel | Ours |
+|---|---|
+| Clean vector strokes, no texture | Grainy ink strokes, paper-grain board, lines that wobble 8 times a second like hand animation |
+| Static robot-icon mascot | Outline **people** with real body language who interact with every element |
+| One handwriting font everywhere | Shantell Hand (legible, bouncy) + Caveat scrawls + Bricolage Slam poster type + JetBrains Mono for code |
+| Yellow + blue on black, dot grid | Warm chalk-white on slate, orange brand accent + pastel markers, no dot grid |
+| Cuts and scrolls (inferred) | A mixed set of transitions on one board (below) |
+| "Fun fact" closer | **The Catch** + **Verdict**, then a pull-back loop |
+
+## Palette (`brand.json` → colors)
 
 | Token | Hex | Use |
 |---|---|---|
-| bg | `#0A0D14` | canvas |
-| panel / panelHi | `#121826` / `#18203A` | cards |
-| line | `#26304A` | borders, dividers |
-| text / muted | `#F3F5FA` / `#8B95AB` | type |
-| **accent** | `#FF5A36` | brand signal orange: signal line, current caption word, marker notes, active chapter |
-| data | `#38D9E8` | numbers, bars, neutral highlights |
-| good / bad / warn | `#3DDC97` / `#FF4D6A` / `#FFB547` | verdict, catch, caveats |
-| subject tint | per video | spec card header and subject highlight only |
+| board / panel | `#17191E` / `#1D2026` | board and card fill |
+| ink / muted / dim | `#F3EFE6` / `#A4A7AF` / `#5F636C` | lines and text |
+| **accent** | `#FF7847` | channel orange: current caption word, highlights, scribble wipe |
+| yellow, mint, sky, pink, lilac | `#FFD84D` `#4FE3B0` `#6EC1FF` `#FF7EB9` `#B49CFF` | marker colours for chips, tints, bars |
+| red / green | `#FF5A5F` / `#5EE08A` | catch, cross, tick |
+| note colours | yellow, pink, mint, orange, blue, lilac | sticky notes (dark ink text) |
 
-Rules: accent orange belongs to the *channel*, never to a company. Do not use more than two
-saturated colours in one frame (accent + one of data/tint/bad).
+Keep to at most 2–3 marker colours per scene.
 
 ## Type
 
-- **Display**: Sora 800 for names, titles and big numbers, letter-spacing −1 %.
-- **Body / captions**: Inter 600–800.
-- **Labels and data**: JetBrains Mono 500–700, uppercase labels with +8 % tracking.
-- Minimum sizes on a 1080×1920 frame: labels **40 px**, body **48 px**, titles **88 px**, hero
-  names **110 px+**. QA flags anything smaller.
+| Face | Use | Minimum |
+|---|---|---|
+| Shantell Hand 600–800 | titles, labels, numbers, captions | 44 px |
+| Caveat 700 | scrawled asides ("ElevenLabs says…", "the catch…") | 44 px |
+| Bricolage Slam 800 | poster moments (`slam`, `stamp`) | 120 px |
+| JetBrains Mono 600 | code and tags in `terminal` / list items | 38 px |
 
-## Layout grid (1080 × 1920)
+## Characters
+
+- Outline-only figures: a bean body, round head, simple face (dot eyes, eyebrows, mouth that
+  changes with the action), messy-hair scribble. The default size is about 380 px tall.
+- They **act**, never just stand:
+  - get around: `enter`, `walk`, `exit`, `hop` onto things
+  - handle elements: `toss` them in, `bring` them carried over the head, `push` them,
+    `write` text, `strike` or `mark` items
+  - gesture: `point`, `present`, `cheer`, `shrug`, `think`, `wave`, `hips`
+  - use props: a `megaphone`, a `mic`, a blindfold or headphones (`wear`)
+  - talk: `say` puts up a speech bubble.
+- They write with a marker. When the target is out of reach they switch to a giant pencil
+  (a gag, not a bug).
+- A second character can `appear` (`"style": "dashed"`, its own colour), for example as a voice
+  clone.
+- Feet stay planted while walking, the body bobs and the arms swing, and every jump has an
+  anticipation crouch, an arc, a landing squash and a dust puff.
+
+## Layout (1080 × 1920, scene-local)
 
 ```
 y    0–180   YouTube top UI: keep empty
-y  190–240   chapter rail (engine)
-y  250–270   signal line (engine)
-y  290–1250  MAIN stage: x 72–936 (stay left of the right-hand button rail)
-y 1290–1450  caption band (engine): x 72–900
+y  290–1250  stage: elements live here, x 72–936
+y ≈1246      floor line: characters stand on it, about 380 px tall (head top ≈ 865)
+y 1300–1460  caption band (engine)
 y 1500–1920  YouTube title and channel UI: keep empty
 ```
 
-Components auto-stack inside MAIN with 36 px gaps unless a scene gives explicit boxes.
+With a character on the floor, keep elements **above y ≈ 850**, or beside the character. Text a
+character writes must sit above its head height.
 
-## Motion language
+## Transitions (mix them, never the same one twice in a row)
 
-- **Snap-settle entries**: 260–340 ms, spring overshoot about 6 %, 60 ms stagger between
-  siblings. Exits: 180 ms fade plus a 24 px drop.
-- **Always alive**: the camera drifts from 1.00 to 1.03 scale across each scene; numbers count;
-  the signal line moves. Nothing static for more than 2.5 s.
-- **Punch-ins** on emphasised (CAPS) words: scale 1.00 → 1.05 in 120 ms, settle in 400 ms.
-- **Transitions carry an element** across the cut:
-  - `push`: slide with motion blur
-  - `whip`: fast push with stronger blur and a slight tilt
-  - `dive`: zoom into a keyed element, then the next scene grows out of it
-  - `morph`: a keyed element flies from its old box to its new box
-  - `wipe`: an accent band sweeps across
-  - `cut`: hard cut with a 2-frame flash and a scale punch, for beat drops only
-- **Sound**: a whoosh on every camera move, pops on cards, ticks on counters, a stamp on
-  Catch and Verdict. A music bed is optional and auto-ducked under the voice.
+| Type | Feel | Use for |
+|---|---|---|
+| `follow` | tracking shot: the camera travels with a walking character to the next part of the board | continuity, "let's go see" |
+| `pan` | the camera glides across the board, breathing out a little | default move |
+| `whip` | fast pan with smear and tilt | energy, punchlines |
+| `dive` | zoom into an element until the next scene takes over | going deeper into a number or card |
+| `scribble` | an orange marker scribble covers the screen, then uncovers the next scene | big beat changes |
+| `erase` | a board eraser wipes the old scene away | THE CATCH ("wipe that smile off") |
+| `cut` | hard cut with a flash and a punch-in | drops on a word |
+| ending `pullback` | whole-board reveal, then a dive back into frame 0 | always the last beat; makes the loop |
 
-## What to avoid (looks like the reference channel)
+## Sound
 
-Hand-drawn whiteboard boxes, a dot grid, handwriting fonts for content, a yellow-plus-blue
-palette, a "fun fact" segment, and restyling the whole video in a company's brand.
+Every action sounds:
+- writing: marker scribbles
+- walking: footsteps
+- notes landing: paper slaps
+- hops: boings
+- boxes landing: thuds
+- the eraser: rubbing
+- camera moves: whooshes
+- counters: ticks
+- stamps: stamp hits.
+
+All of it is synthesised, so there is nothing to license. A music bed is optional and ducks
+under the voice.

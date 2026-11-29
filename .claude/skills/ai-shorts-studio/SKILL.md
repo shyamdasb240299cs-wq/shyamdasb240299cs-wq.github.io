@@ -1,6 +1,6 @@
 ---
 name: ai-shorts-studio
-description: Make AI-news YouTube Shorts (model launches, AI products, AI explainers) in the channel's own house style. From a one-line concept it researches the facts, writes a hook-first voiceover script with ElevenLabs Eleven v4 audio tags, and after the user supplies their ElevenLabs voiceover it aligns every visual to the spoken words and renders a 1080×1920 MP4 with motion graphics, captions and sound design. Light render, CPU only. Use whenever the user gives a Shorts concept, asks for a voiceover script with ElevenLabs tags, uploads a voiceover for a Short, or wants a Short re-cut, previewed, fixed or re-timed.
+description: Make AI-news YouTube Shorts (model launches, AI products, AI explainers) in the channel's hand-drawn house style. Outline characters build a textured whiteboard as the camera travels across it, with mixed transitions. From a one-line concept it researches the facts and writes a hook-first voiceover script with ElevenLabs Eleven v4 audio tags. After the user supplies their ElevenLabs voiceover, it aligns every animation and character action to the spoken words and renders a 1080×1920 MP4 with captions and sound design. Light render, CPU only. Use whenever the user gives a Shorts concept, asks for a voiceover script with ElevenLabs tags, uploads a voiceover for a Short, or wants a Short re-cut, previewed, fixed or re-timed.
 ---
 
 # ai-shorts-studio
@@ -16,7 +16,7 @@ Read on demand, not up front:
 | When | Read |
 |---|---|
 | Writing any script | `reference/hook-playbook.md`, `reference/script-format.md` |
-| Writing scene.json | `reference/scene-spec.md` (and `examples/001-eleven-v4/scene.json`) |
+| Writing scene.json (board, cast actions, transitions) | `reference/scene-spec.md` and `examples/001-eleven-v4/scene.json` |
 | Questions about the look, or changing the brand | `reference/brand.md`, `brand/brand.json` |
 | Why the format works | `reference/channel-patterns.md` |
 
@@ -39,6 +39,10 @@ Read on demand, not up front:
    - Numbers and symbols written as spoken, with `display` maps for captions.
    - CAPS on 1–2 words that should punch.
 5. Write `scene.json` (see `scene-spec.md`), anchored to line ids and words, never to seconds.
+   - Storyboard every line as **a character doing something to the board**: toss, bring, write,
+     strike, tick, hop, point, wear, say.
+   - Pick mixed transitions: follow, pan, whip, dive, scribble, erase for the Catch, cut, then
+     the pullback ending.
 6. **Animatic** (default, about 1 minute):
    1. `voice_standin.py` → `align.py` → `qa.cjs` (fix everything) → `preview.py`.
    2. Publish `out/page/` as an Artifact (`file_path` index.html, `files` {"vo.mp3"}). Say
@@ -59,8 +63,10 @@ Read on demand, not up front:
    - Add `camera.punch` where QA reports dead air.
 4. `node S/bin/qa.cjs <video>`:
    - **Zero errors is required.** Fix warnings unless there's a reason not to.
-   - Look at `out/sheet.jpg` **once**. Check for text collisions, empty frames and anything
-     unreadable. Fix, then rerun QA (no image needed if QA is clean).
+   - Look at `out/sheet.jpg` **once**. Check for text collisions, a character covering text,
+     empty frames and anything unreadable. Fix, then rerun QA (no image needed if QA is clean).
+   - For character motion, look at a few frames around each action: `--times a,b,c` renders
+     exactly those moments.
 5. `node S/bin/render.cjs <video> --quality preview` (seconds), then
    `node S/bin/render.cjs <video> --quality final` → `out/final.mp4`.
    - Optional `--music bed.mp3 --music-db -22` adds music that ducks under the voice.
@@ -71,13 +77,19 @@ Read on demand, not up front:
 
 ## Rules
 
-- **House style only** (brand.md). Don't recreate the reference channel's look: no hand-drawn
-  whiteboards, dot grids, yellow-plus-blue palette or "fun fact" segment.
+- **House style only** (brand.md): textured hand-drawn board, outline characters who act, and
+  mixed transitions.
+- Don't copy the reference channel: no dot grid, no yellow-plus-blue palette, no robot mascot,
+  no "fun fact" segment.
 - Don't copy its lines either, including personal claims like "I work at Google".
+- **No chapter numbers or progress rail.** The Short should flow as one continuous board, not
+  "part 1, part 2".
 - No company logos unless the user supplies them (`image`). Use `specCard` + `mono` or
   `monogram` with the company's tint.
-- Frame 0 shows the subject (QA enforces this). The first spoken word is the name.
-- Max 3 elements per scene, and something new on screen at least every 2.6 s.
+- Frame 0 shows the subject (QA enforces this) with the character already acting
+  (`present`). The first spoken word is the name.
+- At most 4 elements per scene, and something new on screen at least every 2.6 s.
+- Characters never stand idle for a whole line. Text they write sits above their head.
 - Keep everything inside the safe stage. Captions are word-synced and always on.
 - Facts: if a source disagrees with another, use the more conservative claim and say who
   claims it.

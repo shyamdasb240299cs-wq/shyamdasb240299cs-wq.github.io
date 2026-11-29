@@ -15,11 +15,12 @@ TAG = re.compile(r"\[[^\]]*\]")
 PAGE = r"""<title>__TITLE__</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Sora:wght@600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<style>__FONTFACES__</style>
 <style>
 /* Layout: review desk. Monitor + transport on the left, script and beats on the right, notes below. */
 :root{--bg:#F2F3F6;--surface:#FFFFFF;--ink:#12151D;--muted:#5B6274;--line:#D9DCE4;--accent:#E2471F;--on-accent:#fff;--soft:#FFF0EA;
- --f-d:"Sora","Inter",system-ui,sans-serif;--f-b:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--f-m:"JetBrains Mono",ui-monospace,Menlo,monospace}
+ --f-d:"Shantell Hand","Inter",system-ui,sans-serif;--f-b:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--f-m:"JetBrains Mono",ui-monospace,Menlo,monospace}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0B0E15;--surface:#141925;--ink:#EEF1F7;--muted:#9AA2B6;--line:#262E42;--accent:#FF6A45;--on-accent:#0B0E15;--soft:#2A1610;color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#0B0E15;--surface:#141925;--ink:#EEF1F7;--muted:#9AA2B6;--line:#262E42;--accent:#FF6A45;--on-accent:#0B0E15;--soft:#2A1610;color-scheme:dark}
 *{box-sizing:border-box}
@@ -176,11 +177,27 @@ function sfx(k, p = 1) { if (!AC || AC.state !== 'running') return; switch (k) {
   case 'wipe': noise(.4, 2600, 420, 1.2, .28, .1); break; case 'swish': noise(.16, 1600, 4200, 1.2, .1, .03); break; case 'hit': tone('sine', 90, 45, .3, .4); break;
   case 'thump': tone('sine', 85, 55, .18, .22); break; case 'card': tone('sine', 580, 230, .13, .2); tone('sine', 2900, 3300, .45, .04); break;
   case 'ding': tone('sine', 1320, 1316, .8, .09); tone('sine', 1980, 1975, .6, .045); break; case 'stamp': tone('sine', 110, 48, .3, .45); noise(.08, 700, 250, .8, .2, .002); break;
-  case 'slot': tone('square', 2400, 2200, .03, .03); tone('sine', 500, 230, .12, .18); break; case 'type': for (let i = 0; i < 10; i++) setTimeout(() => noise(.012, 3200, 2600, 1, .05, .001), i * 70); break; } }
+  case 'slot': tone('square', 2400, 2200, .03, .03); tone('sine', 500, 230, .12, .18); break; case 'type': for (let i = 0; i < 10; i++) setTimeout(() => noise(.012, 3200, 2600, 1, .05, .001), i * 70); break;
+  case 'scribble': { const d = Math.min(2.5, Math.max(.15, p || .6)); for (let i = 0; i < d * 14; i++) setTimeout(() => noise(.06, 3800, 2900, 1.1, .05, .01), i * 70); break; }
+  case 'step': noise(.07, 420, 260, .8, .09 * (p || 1), .002); tone('sine', 95, 60, .08, .08); break; case 'slap': noise(.08, 1600, 900, .9, .28, .001); tone('sine', 140, 70, .15, .16); break;
+  case 'boing': { const t0 = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(210 * (p || 1), t0); o.frequency.exponentialRampToValueAtTime(520 * (p || 1), t0 + .16); o.frequency.exponentialRampToValueAtTime(300 * (p || 1), t0 + .36); env(g, t0, .005, .12, .36); o.connect(g).connect(MG); o.start(t0); o.stop(t0 + .42); break; }
+  case 'thud': tone('sine', 75, 42, .26, .3); noise(.08, 500, 180, .7, .12, .001); break; case 'erase': { const d = Math.min(2.5, Math.max(.2, p || .8)); for (let i = 0; i < d * 9; i++) setTimeout(() => noise(.1, 900, 1300, 1, .12, .01), i * 110); break; } } }
 function fireSfx(a, b) { if (!sfxOn || speed !== 1 || b < a || b - a > .3) return; for (const e of EV()) if (e.t > a && e.t <= b) sfx(e.type, e.p); }
 })();
 </script>
 """
+
+
+def fontfaces():
+    """Embed the engine's fonts so the page renders exactly like the MP4 (they are not all on Google Fonts)."""
+    import base64
+    faces = [("Shantell Hand", "ShantellHand.woff2", "300 800"), ("Bricolage Slam", "BricolageSlam.woff2", "200 800"),
+             ("Caveat", "Caveat.woff2", "400 700"), ("JetBrains Mono", "JetBrainsMono.woff2", "100 800")]
+    out = []
+    for fam, fn, wt in faces:
+        b = base64.b64encode(open(os.path.join(SKILL, "engine", "fonts", fn), "rb").read()).decode()
+        out.append(f"@font-face{{font-family:'{fam}';font-weight:{wt};font-display:block;src:url(data:font/woff2;base64,{b}) format('woff2');}}")
+    return "\n".join(out)
 
 
 def main():
@@ -232,6 +249,7 @@ def main():
         "__SOURCES__": "".join(f'<li><a href="{html.escape(s["url"])}" target="_blank" rel="noopener">{html.escape(s["label"])}</a></li>' for s in script.get("sources", [])),
         "__APPEND__": open(a.append).read() if a.append else "",
         "__ENGINE__": open(os.path.join(SKILL, "engine", "engine.js")).read(),
+        "__FONTFACES__": fontfaces(),
         "__DATA__": json.dumps(data, separators=(",", ":")).replace("</", "<\\/"),
     }
     page = PAGE

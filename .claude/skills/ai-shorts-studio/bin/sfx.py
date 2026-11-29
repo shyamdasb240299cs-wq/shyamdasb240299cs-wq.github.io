@@ -3,7 +3,7 @@
 
     python bin/sfx.py events.json duration out.wav
 
-events.json: [{"t": seconds, "type": "pop|tick|whoosh|whip|rise|wipe|hit|card|ding|stamp|slot|type|swish|thump", "p": pitch}]
+events.json: [{"t": seconds, "type": "pop|tick|whoosh|whip|rise|wipe|hit|card|ding|stamp|slot|type|swish|thump|scribble|step|slap|boing|thud|erase", "p": pitch or duration}]
 Every sound is generated from noise and sine waves, so there is no licensing to track.
 """
 import json, math, sys, wave
@@ -92,6 +92,32 @@ def make(kind, p, seed):
             i = int(k * SR); out[i:i + len(c)] += 0.12 * c / (np.max(np.abs(c)) + 1e-9)
             k += 0.05 + rng.random() * 0.05
         return out
+    if kind == "scribble":
+        d = max(0.15, min(float(p or 0.6), 3.0)); n = int(d * SR); t = np.arange(n) / SR
+        x = svf_bandpass(noise(d, seed), 3600, 2800, 1.1)
+        am = 0.55 + 0.45 * np.abs(np.sin(2 * math.pi * (13 + (seed % 5)) * t + np.sin(2 * math.pi * 3.1 * t)))
+        e = np.clip(t / 0.03, 0, 1) * np.clip((d - t) / 0.06, 0, 1)
+        x = x * am * e
+        return 0.16 * x / (np.max(np.abs(x)) + 1e-9)
+    if kind == "step":
+        d = 0.09; x = svf_bandpass(noise(d, seed), 420, 260, 0.8) * env(int(d * SR), 0.002, d, 7) + 0.6 * sine_sweep(95, 60, d) * env(int(d * SR), 0.002, d, 6)
+        return 0.16 * (p or 1) * x / (np.max(np.abs(x)) + 1e-9)
+    if kind == "slap":
+        d = 0.22; x = svf_bandpass(noise(d, seed), 1600, 900, 0.9) * env(int(d * SR), 0.001, 0.07, 9) + 0.5 * sine_sweep(140, 70, d) * env(int(d * SR), 0.002, d, 7)
+        return 0.42 * x / (np.max(np.abs(x)) + 1e-9)
+    if kind == "boing":
+        d = 0.38; n = int(d * SR); t = np.arange(n) / SR
+        f = 210 * (p or 1) * (1 + 1.4 * np.sin(np.pi * t / d)) * (1 + 0.06 * np.sin(2 * math.pi * 28 * t))
+        x = np.sin(2 * math.pi * np.cumsum(f) / SR) * env(n, 0.005, d, 3)
+        return 0.17 * x
+    if kind == "thud":
+        d = 0.28; x = sine_sweep(75, 42, d) * env(int(d * SR), 0.002, d, 5) + 0.35 * svf_bandpass(noise(d, seed), 500, 180, 0.7) * env(int(d * SR), 0.001, 0.08, 8)
+        return 0.45 * x / (np.max(np.abs(x)) + 1e-9)
+    if kind == "erase":
+        d = max(0.2, min(float(p or 0.8), 3.0)); n = int(d * SR); t = np.arange(n) / SR
+        x = svf_bandpass(noise(d, seed), 900, 1300, 1.0) * (0.5 + 0.5 * np.abs(np.sin(2 * math.pi * 9 * t)))
+        e = np.clip(t / 0.05, 0, 1) * np.clip((d - t) / 0.1, 0, 1)
+        return 0.3 * x * e / (np.max(np.abs(x)) + 1e-9)
     return np.zeros(1)
 
 

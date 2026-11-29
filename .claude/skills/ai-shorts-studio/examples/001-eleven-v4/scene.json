@@ -2,23 +2,53 @@
  "subject": {
   "name": "Eleven v4",
   "maker": "ElevenLabs",
-  "tint": "#EDE9E1"
+  "tint": "sky"
+ },
+ "cast": {
+  "kai": {
+   "look": "messy",
+   "start": {
+    "scene": "drop",
+    "x": 150,
+    "facing": 1
+   }
+  },
+  "echo": {
+   "look": "messy",
+   "style": "dashed",
+   "color": "mint"
+  }
+ },
+ "ending": {
+  "type": "pullback",
+  "at": "L11.end",
+  "hold": 0.5
  },
  "scenes": [
   {
    "id": "drop",
-   "chapter": "drop",
    "at": 0,
+   "cell": [
+    0,
+    0
+   ],
    "elements": [
     {
-     "type": "specCard",
+     "type": "card",
      "key": "card",
      "at": 0,
      "in": "none",
+     "box": [
+      84,
+      300,
+      820
+     ],
+     "rot": -2,
      "name": "Eleven v4",
      "maker": "ElevenLabs",
      "date": "Sep 28, 2026",
      "mono": "XI",
+     "tint": "sky",
      "flag": "NEW",
      "badges": [
       "text to speech",
@@ -27,161 +57,371 @@
     },
     {
      "type": "title",
-     "key": "claim",
+     "key": "t",
      "at": "w:AI",
+     "box": [
+      330,
+      736,
+      606
+     ],
      "text": "AI voices that take *direction*",
-     "size": 100
+     "size": 84,
+     "lines": 2,
+     "deco": "highlight"
+    }
+   ],
+   "cast": [
+    {
+     "who": "kai",
+     "do": "present",
+     "target": "card",
+     "at": 0,
+     "dur": 0.95
+    },
+    {
+     "who": "kai",
+     "do": "cheer",
+     "at": "w:dropped",
+     "dur": 0.8
+    },
+    {
+     "who": "kai",
+     "do": "point",
+     "target": "t",
+     "at": "w:direction",
+     "dur": 0.5
     }
    ]
   },
   {
    "id": "place",
-   "chapter": "place",
    "at": "L2",
+   "cell": [
+    1,
+    0
+   ],
    "transition": {
-    "type": "push"
+    "type": "follow",
+    "who": "kai",
+    "dur": 1.6
    },
    "elements": [
-    {
-     "type": "ladder",
-     "key": "ladder",
-     "at": "L2",
-     "title": "ElevenLabs flagship voices",
-     "mode": "timeline",
-     "items": [
-      {
-       "tag": "v3",
-       "label": "Eleven v3",
-       "value": "70 langs"
-      },
-      {
-       "tag": "v4",
-       "label": "Eleven v4",
-       "value": "90+ langs",
-       "highlight": true
-      }
-     ],
-     "insertAt": "w:Eleven v3.end"
-    },
     {
      "type": "number",
      "key": "langs",
      "at": "w:jumps",
+     "box": [
+      84,
+      300,
+      852
+     ],
      "from": 70,
      "value": 90,
      "suffix": "+",
      "label": "languages",
-     "countAt": "w:ninety",
-     "countDur": 0.9,
-     "delta": "+20 vs v3",
-     "color": "data"
+     "source": "was 70 in v3",
+     "countAt": "w:70",
+     "countDur": 0.95,
+     "color": "mint",
+     "size": 200
+    },
+    {
+     "type": "scrawl",
+     "key": "plus",
+     "box": [
+      200,
+      690,
+      190
+     ],
+     "text": "+20!",
+     "color": "yellow",
+     "size": 66
+    },
+    {
+     "type": "box",
+     "key": "v4box",
+     "box": [
+      400,
+      760,
+      500,
+      118
+     ],
+     "label": "Eleven v4",
+     "value": "90+",
+     "color": "accent",
+     "hachure": true,
+     "flag": "new!"
+    },
+    {
+     "type": "box",
+     "key": "v3box",
+     "at": "L2",
+     "in": "none",
+     "box": [
+      400,
+      900,
+      500,
+      118
+     ],
+     "label": "Eleven v3",
+     "value": "70"
+    }
+   ],
+   "cast": [
+    {
+     "who": "kai",
+     "do": "walk",
+     "to": 270,
+     "at": "L2-0.7",
+     "speed": 560
+    },
+    {
+     "who": "kai",
+     "do": "toss",
+     "target": "v4box",
+     "at": "w:more"
+    },
+    {
+     "who": "kai",
+     "do": "write",
+     "target": "plus",
+     "at": "w:languages"
     }
    ]
   },
   {
    "id": "rank",
-   "chapter": "proof",
    "at": "L3",
+   "cell": [
+    2,
+    0
+   ],
    "transition": {
     "type": "whip"
    },
    "elements": [
     {
-     "type": "kicker",
-     "key": "src",
-     "at": "L3",
-     "text": "ElevenLabs says",
-     "align": "center"
+     "type": "scrawl",
+     "key": "says",
+     "at": "w:says",
+     "box": [
+      84,
+      300,
+      420
+     ],
+     "text": "ElevenLabs says\u2026",
+     "color": "muted",
+     "size": 58
+    },
+    {
+     "type": "note",
+     "key": "arena",
+     "at": "w:Artificial",
+     "box": [
+      84,
+      392,
+      420
+     ],
+     "text": "Artificial Analysis voice arena",
+     "color": "yellow",
+     "size": 50,
+     "rot": -3
     },
     {
      "type": "stamp",
      "key": "one",
      "at": "w:number",
+     "out": "L4-0.15",
+     "box": [
+      560,
+      300,
+      376,
+      340
+     ],
      "text": "#1",
-     "sub": "Artificial Analysis voice arena",
-     "color": "accent"
+     "color": "yellow"
     },
     {
-     "type": "chips",
-     "key": "loop",
-     "at": "L4",
-     "items": [
-      {
-       "text": "\u2026but there's one catch",
-       "highlight": true
-      }
+     "type": "podium",
+     "key": "podium",
+     "at": "L3",
+     "box": [
+      220,
+      1006,
+      640,
+      240
      ]
     }
    ],
-   "camera": {
-    "punch": [
-     "w:arena"
-    ]
-   }
+   "cast": [
+    {
+     "who": "kai",
+     "do": "enter",
+     "from": "left",
+     "to": 130,
+     "at": "L3+0.02",
+     "speed": 650
+    },
+    {
+     "who": "kai",
+     "do": "hop",
+     "onto": "podium.1",
+     "at": "w:number",
+     "height": 190
+    },
+    {
+     "who": "kai",
+     "do": "cheer",
+     "at": "w:number+0.25",
+     "dur": 0.8
+    },
+    {
+     "who": "kai",
+     "do": "point",
+     "target": "arena",
+     "at": "w:Artificial+0.1",
+     "dur": 1.5
+    },
+    {
+     "who": "kai",
+     "do": "shrug",
+     "at": "L4",
+     "dur": 1.0,
+     "sweat": true
+    },
+    {
+     "who": "kai",
+     "do": "say",
+     "text": "\u2026but there's one catch",
+     "at": "L4",
+     "dur": 1.0,
+     "side": "right"
+    }
+   ]
   },
   {
    "id": "blind",
-   "chapter": "proof",
    "at": "L5",
+   "cell": [
+    2,
+    1
+   ],
    "transition": {
-    "type": "push",
-    "dir": "up"
+    "type": "scribble"
    },
    "elements": [
     {
-     "type": "kicker",
-     "key": "k",
-     "at": "L5",
-     "text": "Blind tests vs rivals",
-     "align": "center"
-    },
-    {
      "type": "number",
      "key": "pct",
-     "at": "w:blind",
+     "at": "w:about-0.35",
+     "box": [
+      84,
+      300,
+      852
+     ],
      "value": 75,
      "suffix": "%",
      "label": "of listeners preferred v4",
-     "countAt": "w:75%",
-     "countDur": 1.0,
-     "source": "ElevenLabs' own test",
-     "color": "accent"
+     "source": "ElevenLabs' own blind test",
+     "countAt": "w:about",
+     "countDur": 0.75,
+     "color": "accent",
+     "size": 230
     },
     {
      "type": "chips",
      "key": "rivals",
-     "at": "w:preferred",
+     "at": "w:blind",
+     "box": [
+      84,
+      705,
+      852
+     ],
      "items": [
-      "Cartesia",
-      "Inworld",
-      "Google Gemini TTS"
+      "vs Cartesia",
+      "vs Inworld",
+      "vs Google TTS"
+     ],
+     "itemsAt": [
+      "w:blind",
+      "w:tests",
+      "w:listeners"
      ]
+    }
+   ],
+   "cast": [
+    {
+     "who": "kai",
+     "do": "wear",
+     "item": "blindfold",
+     "at": "L5+0.15"
+    },
+    {
+     "who": "kai",
+     "do": "enter",
+     "from": "right",
+     "to": 880,
+     "at": "L5+0.05",
+     "speed": 600
+    },
+    {
+     "who": "kai",
+     "do": "think",
+     "at": "w:blind",
+     "dur": 2.3
+    },
+    {
+     "who": "kai",
+     "do": "wear",
+     "item": null,
+     "at": "w:75%"
+    },
+    {
+     "who": "kai",
+     "do": "cheer",
+     "at": "w:75%+0.05",
+     "dur": 0.9
     }
    ]
   },
   {
    "id": "tags",
-   "chapter": "new",
    "at": "L6",
+   "cell": [
+    1,
+    1
+   ],
    "transition": {
-    "type": "push"
+    "type": "dive",
+    "key": "pct"
    },
    "elements": [
     {
      "type": "title",
      "key": "t",
      "at": "L6",
+     "box": [
+      84,
+      300,
+      852
+     ],
      "text": "Direct it like an *actor*",
-     "size": 96
+     "size": 88,
+     "deco": "highlight"
     },
     {
      "type": "terminal",
      "key": "term",
      "at": "w:direct",
+     "box": [
+      84,
+      530,
+      852
+     ],
      "title": "eleven_v4",
      "lines": [
       "$ [excited] It just dropped!",
-      "$ [whispers] ...but there's a catch."
+      "$ [whispers] ...one catch."
      ],
      "typeAt": "w:direct"
     },
@@ -189,6 +429,13 @@
      "type": "chips",
      "key": "tagchips",
      "at": "w:tags",
+     "box": [
+      380,
+      820,
+      556
+     ],
+     "size": 44,
+     "emitFrom": "kai",
      "items": [
       "[excited]",
       "[whispers]",
@@ -198,53 +445,121 @@
      "itemsAt": [
       "w:excited",
       "w:whispers",
-      "w:whispers+0.35",
+      "w:whispers+0.3",
       "w:whispers+0.6"
      ]
+    }
+   ],
+   "cast": [
+    {
+     "who": "kai",
+     "do": "enter",
+     "from": "left",
+     "to": 170,
+     "at": "L6",
+     "speed": 620
+    },
+    {
+     "who": "kai",
+     "do": "megaphone",
+     "target": "tagchips",
+     "at": "w:direct",
+     "dur": 2.4
     }
    ]
   },
   {
    "id": "clone",
-   "chapter": "new",
    "at": "L7",
+   "cell": [
+    0,
+    1
+   ],
    "transition": {
-    "type": "push",
-    "dir": "up"
+    "type": "cut"
    },
    "elements": [
     {
      "type": "number",
      "key": "ten",
-     "at": "L7",
+     "at": "w:just-0.1",
+     "box": [
+      84,
+      300,
+      852
+     ],
      "value": 10,
      "suffix": " s",
      "label": "of audio to clone a voice",
      "countAt": "w:10 seconds",
-     "countDur": 0.7,
-     "color": "data"
+     "countDur": 0.55,
+     "color": "sky",
+     "size": 200
     },
     {
      "type": "wave",
      "key": "wave",
      "at": "w:clones",
+     "box": [
+      84,
+      600,
+      852,
+      220
+     ],
      "color": "accent"
+    }
+   ],
+   "cast": [
+    {
+     "who": "kai",
+     "do": "place",
+     "x": 300,
+     "facing": 1,
+     "at": "L7-0.02"
+    },
+    {
+     "who": "kai",
+     "do": "mic",
+     "at": "L7",
+     "dur": 2.0,
+     "facing": 1
+    },
+    {
+     "who": "echo",
+     "do": "appear",
+     "x": 780,
+     "facing": -1,
+     "at": "w:clones+0.2"
+    },
+    {
+     "who": "echo",
+     "do": "wave",
+     "at": "w:10 seconds",
+     "dur": 1.0
     }
    ]
   },
   {
    "id": "turbo",
-   "chapter": "new",
    "at": "L8",
+   "cell": [
+    0,
+    2
+   ],
    "transition": {
-    "type": "push"
+    "type": "pan"
    },
    "elements": [
     {
      "type": "bars",
      "key": "lat",
      "at": "L8",
-     "title": "Time to first speech",
+     "box": [
+      84,
+      320,
+      852
+     ],
+     "title": "time to first speech",
      "suffix": " ms",
      "items": [
       {
@@ -253,11 +568,11 @@
        "highlight": true
       },
       {
-       "label": "Fastest rival tested",
+       "label": "fastest rival tested",
        "value": 262
       },
       {
-       "label": "Slowest rival tested",
+       "label": "slowest rival tested",
        "value": 814
       }
      ],
@@ -268,44 +583,83 @@
      ]
     },
     {
-     "type": "text",
+     "type": "scrawl",
      "key": "src",
      "at": "w:150 ms",
-     "text": "ElevenLabs' own measurement, Sep 2026",
-     "align": "center",
-     "size": 44
+     "box": [
+      84,
+      872,
+      560
+     ],
+     "text": "ElevenLabs' own measurement",
+     "color": "muted",
+     "size": 50
+    }
+   ],
+   "cast": [
+    {
+     "who": "kai",
+     "do": "enter",
+     "from": "right",
+     "to": 880,
+     "at": "L8+0.05",
+     "speed": 560
+    },
+    {
+     "who": "kai",
+     "do": "point",
+     "target": "lat.0",
+     "at": "w:Turbo+0.2",
+     "dur": 1.3
+    },
+    {
+     "who": "kai",
+     "do": "cheer",
+     "at": "w:150 ms+0.1",
+     "dur": 0.9
     }
    ]
   },
   {
    "id": "catch",
-   "chapter": "catch",
    "at": "L9",
+   "cell": [
+    1,
+    2
+   ],
    "transition": {
-    "type": "wipe"
+    "type": "erase"
    },
    "elements": [
     {
      "type": "catch",
      "key": "c",
      "at": "L9",
-     "text": "*SSML* break tags don't work in v4. Pauses come from tags and punctuation.",
-     "source": "Source: ElevenLabs v4 prompting docs"
+     "box": [
+      84,
+      300,
+      852
+     ],
+     "text": "*SSML* break tags don't work in v4.",
+     "source": "ElevenLabs v4 prompting docs"
     },
     {
      "type": "list",
      "key": "l",
      "at": "w:SSML",
+     "box": [
+      330,
+      664,
+      606
+     ],
      "items": [
       {
-       "text": "<break time=\"1s\" />",
-       "icon": "x",
-       "color": "bad"
+       "text": "<break/>",
+       "mono": true
       },
       {
-       "text": "[pause]   ...   \u2014",
-       "icon": "check",
-       "color": "data"
+       "text": "[pause]  ...  \u2014",
+       "mono": true
       }
      ],
      "itemsAt": [
@@ -314,55 +668,135 @@
      ]
     }
    ],
-   "camera": {
-    "punch": [
-     "w:work"
-    ]
-   }
+   "cast": [
+    {
+     "who": "kai",
+     "do": "enter",
+     "from": "left",
+     "to": 220,
+     "at": "L9+0.05",
+     "speed": 600
+    },
+    {
+     "who": "kai",
+     "do": "strike",
+     "target": "l.0",
+     "at": "w:work"
+    },
+    {
+     "who": "kai",
+     "do": "mark",
+     "target": "l.1",
+     "kind": "check",
+     "at": "w:Pauses+0.25"
+    },
+    {
+     "who": "kai",
+     "do": "shrug",
+     "at": "w:punctuation",
+     "dur": 1.0,
+     "sweat": true
+    }
+   ]
   },
   {
    "id": "verdict",
-   "chapter": "verdict",
    "at": "L10",
+   "cell": [
+    2,
+    2
+   ],
    "transition": {
-    "type": "push"
+    "type": "pan"
    },
    "elements": [
+    {
+     "type": "slam",
+     "key": "s",
+     "at": "L10",
+     "box": [
+      84,
+      320,
+      852
+     ],
+     "text": "the verdict",
+     "size": 150,
+     "lines": 1,
+     "color": "yellow"
+    },
     {
      "type": "verdict",
      "key": "v",
      "at": "L10",
+     "box": [
+      340,
+      540,
+      596
+     ],
      "use": "Narration that needs real acting",
-     "skip": "Your pipeline depends on SSML timing",
+     "skip": "Your pipeline needs SSML timing",
      "useAt": "L10",
      "skipAt": "w:Skip"
     }
    ],
-   "camera": {
-    "punch": [
-     "w:real",
-     "w:timing"
-    ]
-   }
+   "cast": [
+    {
+     "who": "kai",
+     "do": "enter",
+     "from": "left",
+     "to": 230,
+     "at": "L10-0.35",
+     "speed": 700
+    },
+    {
+     "who": "kai",
+     "do": "mark",
+     "target": "v.0",
+     "kind": "check",
+     "at": "w:narration+0.1"
+    },
+    {
+     "who": "kai",
+     "do": "mark",
+     "target": "v.1",
+     "kind": "cross",
+     "at": "w:Skip+0.25"
+    },
+    {
+     "who": "kai",
+     "do": "hips",
+     "at": "w:timing",
+     "dur": 1.0
+    }
+   ]
   },
   {
    "id": "loop",
-   "chapter": "verdict",
    "at": "L11",
+   "cell": [
+    3,
+    2
+   ],
    "transition": {
-    "type": "whip",
-    "dir": "right"
+    "type": "whip"
    },
    "elements": [
     {
-     "type": "specCard",
-     "key": "card",
+     "type": "card",
+     "key": "card2",
      "at": "L11",
+     "box": [
+      84,
+      300,
+      700
+     ],
+     "rot": 2,
      "name": "Eleven v4",
      "maker": "ElevenLabs",
      "date": "Sep 28, 2026",
      "mono": "XI",
-     "flag": "NEW",
+     "tint": "sky",
+     "nameSize": 100,
      "badges": [
       "text to speech",
       "v4 + Turbo"
@@ -377,21 +811,38 @@
        "10 s"
       ],
       [
-       "Turbo latency",
+       "Turbo",
        "~150 ms",
        "accent"
       ],
       [
        "SSML breaks",
-       "No"
+       "no",
+       "red"
       ]
      ],
      "statsAt": [
-      "L11+0.25",
+      "L11+0.15",
+      "L11+0.3",
       "L11+0.45",
-      "L11+0.65",
-      "L11+0.85"
+      "L11+0.6"
      ]
+    }
+   ],
+   "cast": [
+    {
+     "who": "kai",
+     "do": "enter",
+     "from": "right",
+     "to": 880,
+     "at": "L11-0.1",
+     "speed": 650
+    },
+    {
+     "who": "kai",
+     "do": "wave",
+     "at": "w:name",
+     "dur": 1.3
     }
    ]
   }

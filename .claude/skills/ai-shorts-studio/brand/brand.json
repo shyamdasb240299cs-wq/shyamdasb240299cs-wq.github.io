@@ -2,33 +2,27 @@
   "name": "THE DROP",
   "handle": "@thedrop",
   "tagline": "AI launches, decoded",
-  "note": "Working name. Change name/handle/tagline to the user's channel; colours below are the house style.",
+  "note": "Working name. Change name/handle/tagline to the user's channel. Colours and fonts are the house style.",
   "colors": {
-    "bg": "#0A0D14",
-    "bgGlow": "#141B2C",
-    "grid": "#8FA3C7",
-    "panel": "#121826",
-    "panelHi": "#18203A",
-    "line": "#26304A",
-    "text": "#F3F5FA",
-    "muted": "#8B95AB",
-    "accent": "#FF5A36",
-    "data": "#38D9E8",
-    "good": "#3DDC97",
-    "bad": "#FF4D6A",
-    "warn": "#FFB547"
+    "board": "#17191E",
+    "panel": "#1D2026",
+    "ink": "#F3EFE6",
+    "muted": "#A4A7AF",
+    "dim": "#5F636C",
+    "accent": "#FF7847",
+    "yellow": "#FFD84D",
+    "mint": "#4FE3B0",
+    "sky": "#6EC1FF",
+    "pink": "#FF7EB9",
+    "lilac": "#B49CFF",
+    "red": "#FF5A5F",
+    "green": "#5EE08A",
+    "noteInk": "#1E1E24"
   },
   "fonts": {
-    "display": "Sora",
-    "body": "Inter",
+    "hand": "Shantell Hand",
+    "slam": "Bricolage Slam",
+    "scrawl": "Caveat",
     "mono": "JetBrains Mono"
-  },
-  "chapters": {
-    "drop": "DROP",
-    "place": "PLACE",
-    "proof": "PROOF",
-    "new": "NEW",
-    "catch": "CATCH",
-    "verdict": "VERDICT"
   }
 }

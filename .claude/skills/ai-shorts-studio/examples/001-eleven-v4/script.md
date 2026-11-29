@@ -12,10 +12,10 @@ changed, the proof, and the one catch.
 
 | Beat | Time | Spoken | On screen |
 |---|---|---|---|
-| Drop | 0–4 s | "Eleven V-four just dropped, and AI voices finally take DIRECTION." | Spec card already visible at frame 0; "AI voices that take direction" writes on |
-| Position | 4–9 s | "It follows Eleven V-three, and jumps from seventy to more than ninety languages." | v3 → v4 ladder slots in; counter 70 → 90+ |
-| Proof | 9–13 s | "ElevenLabs says it ranks number one on Artificial Analysis' voice arena." | #1 stamp with its source |
-| Loop | 13–14 s | "But there's one catch." | "…but there's one catch" chip (paid off at 31 s) |
+| Drop | 0–4 s | "Eleven V-four just dropped, and AI voices finally take DIRECTION." | Model card + Kai presenting it at frame 0; he cheers on "dropped"; the headline writes on |
+| Position | 4–9 s | "It follows Eleven V-three, and jumps from seventy to more than ninety languages." | Camera follows Kai to the v3 box; he tosses the v4 box on top; 70 → 90+ |
+| Proof | 9–13 s | "ElevenLabs says it ranks number one on Artificial Analysis' voice arena." | Kai hops onto the #1 podium; "#1" stamp slams; the source note slaps on |
+| Loop | 13–14 s | "But there's one catch." | Kai shrugs, sweating: "…but there's one catch" bubble (paid off at 31 s) |
 
 ## Paste into ElevenLabs (model: eleven_v4)
 
@@ -56,17 +56,17 @@ changed, the proof, and the one catch.
 
 | Line | Beat | What the viewer sees |
 |---|---|---|
-| L1 | DROP | Spec card at frame 0; title writes on; punch-in on "direction" |
-| L2 | PLACE | Push → v3/v4 ladder, v4 slots in; 70 → 90+ counter |
-| L3 | PROOF | Whip → "ElevenLabs says" kicker, #1 stamp |
-| L4 | PROOF | "…but there's one catch" chip (open loop) |
-| L5 | PROOF | Push up → 75 % counter, rivals as chips |
-| L6 | NEW | Push → "Direct it like an actor", terminal typing tagged lines, tag chips pop on "excited" and "whispers" |
-| L7 | NEW | Push up → 10 s counter over a waveform that moves with the voice |
-| L8 | NEW | Push → latency bars: 150 ms vs rivals 262–814 ms |
-| L9 | CATCH | Accent wipe → THE CATCH stamp; `<break>` ✕, `[pause]` ✓ |
-| L10 | VERDICT | Use it for / Skip if rows |
-| L11 | VERDICT | Whip → spec card returns with its stats filled; loops to frame 0 |
+| L1 | DROP | Frame 0: hand-drawn model card + Kai presenting it. He cheers on 'dropped'; the headline writes itself and 'direction' gets a marker highlight. |
+| L2 | PLACE | Follow shot: the camera walks with Kai across the board to the v3 box. He tosses the v4 box on top and writes '+20!'; 70 → 90+ counter. |
+| L3 | PROOF | Whip → Kai hops onto the #1 podium, a '#1' stamp slams in, the 'voice arena' sticky note slaps on. |
+| L4 | PROOF | Stamp steps aside; Kai shrugs, sweating: '…but there's one catch' bubble (the open loop). |
+| L5 | PROOF | Scribble wipe → Kai walks in blindfolded for the blind test; rival chips pop; 75% counter, blindfold off, cheer. |
+| L6 | NEW | Dive into the 75% → 'Direct it like an actor'; tagged script types in a terminal; Kai's megaphone fires tag chips. |
+| L7 | NEW | Cut → Kai talks into a mic, a waveform follows the voice, and a dashed clone of Kai appears and waves; 10 s counter. |
+| L8 | NEW | Pan → hand-drawn race bars: 150 ms vs 262–814 ms; Kai points at Turbo and cheers. |
+| L9 | CATCH | Eraser wipe → 'the catch…' card; Kai crosses out <break/> and ticks [pause] … —, then shrugs. |
+| L10 | VERDICT | Pan → 'THE VERDICT' slams in; Kai ticks 'use it for' and crosses 'skip it if' with a giant pencil. |
+| L11 | VERDICT | Whip → the model card returns with its stats; Kai waves; the camera pulls back to the whole board and dives into frame 0 (loop). |
 
 ## Sources
 - ElevenLabs blog, "Introducing Eleven v4" (Sep 28, 2026): launch date, v4 + v4 Turbo, 90+

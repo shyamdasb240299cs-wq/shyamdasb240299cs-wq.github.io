@@ -77,13 +77,40 @@ Summary formula: **NAME + NEW + POSITION in the first seconds → one PROOF numb
   The others borrow the company's look: light Google gradient, Anthropic cream serif, a purple
   brutalist poster, a cinematic mountain photo.
 
+## Second look: texture, motion and UI mix (full-resolution close-ups)
+
+- **Line work.** Clean vector strokes about 4 px wide on a 1080 frame, with a light wobble and
+  the occasional doubled stroke end (rough.js / Excalidraw look). There is no paper or ink
+  texture, and lines don't visibly re-draw ("boil").
+- **Fills.** Mostly outlines. Some hatched fills (the purple "v3" frame), soft coloured glows
+  under icons.
+- **Lettering.** One Excalidraw-style handwriting face for labels and titles, monospace for
+  code and numbers, and plain sans for small captions. Coloured headings ("mods" in cyan,
+  "what if?" in yellow).
+- **Mixed UI.**
+  - Nested diagram boxes with arrows and dashed connectors.
+  - Code tokens with hand strike-throughs (`git push --force`).
+  - Frames with their title set into the border ("the factory").
+  - Pills and labels, real screenshots and generated images in cards.
+  - Occasionally a whole different look: editorial serif, poster, photo.
+- **Characters.** No people. A cute pink robot icon (TV head, antenna) is reused as the
+  "agent", and it doesn't act.
+- **Motion.** Unknown from stills. A half-visible element at a frame edge suggests camera moves
+  across one canvas.
+
+What we take from this: the hand-drawn genre works. We make it richer:
+- real texture on the ink and the board
+- lines that boil like hand animation
+- people who act on every element
+- a deliberate mix of transitions instead of plain scrolls.
+
 ## Weaknesses we beat
 
 1. **Empty first frame**: 6 of 18 open on a blank screen, including the two most-viewed. The
    first frame is what a scrolling viewer judges. Ours always shows the subject at frame 0.
 2. **No stable identity**: the look changes every video, so nothing says "this channel". Ours
-   keeps one frame (chapter rail, signal line, spec card, caption style) and only *tints* it with
-   the company colour.
+   keeps one hand-drawn board, the same characters, the same model card and caption style, and
+   only *tints* them with the company colour.
 3. **Tiny text**: credits, mono labels and dates are often 20–28 px on a 1080-wide frame,
    unreadable on a phone. Our minimum is 40 px; QA enforces it.
 4. **Top-heavy layouts**: the lower 35–55 % of the screen is often empty, and some key visuals
