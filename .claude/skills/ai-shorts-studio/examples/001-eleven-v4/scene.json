@@ -1,0 +1,399 @@
+{
+ "subject": {
+  "name": "Eleven v4",
+  "maker": "ElevenLabs",
+  "tint": "#EDE9E1"
+ },
+ "scenes": [
+  {
+   "id": "drop",
+   "chapter": "drop",
+   "at": 0,
+   "elements": [
+    {
+     "type": "specCard",
+     "key": "card",
+     "at": 0,
+     "in": "none",
+     "name": "Eleven v4",
+     "maker": "ElevenLabs",
+     "date": "Sep 28, 2026",
+     "mono": "XI",
+     "flag": "NEW",
+     "badges": [
+      "text to speech",
+      "v4 + Turbo"
+     ]
+    },
+    {
+     "type": "title",
+     "key": "claim",
+     "at": "w:AI",
+     "text": "AI voices that take *direction*",
+     "size": 100
+    }
+   ]
+  },
+  {
+   "id": "place",
+   "chapter": "place",
+   "at": "L2",
+   "transition": {
+    "type": "push"
+   },
+   "elements": [
+    {
+     "type": "ladder",
+     "key": "ladder",
+     "at": "L2",
+     "title": "ElevenLabs flagship voices",
+     "mode": "timeline",
+     "items": [
+      {
+       "tag": "v3",
+       "label": "Eleven v3",
+       "value": "70 langs"
+      },
+      {
+       "tag": "v4",
+       "label": "Eleven v4",
+       "value": "90+ langs",
+       "highlight": true
+      }
+     ],
+     "insertAt": "w:Eleven v3.end"
+    },
+    {
+     "type": "number",
+     "key": "langs",
+     "at": "w:jumps",
+     "from": 70,
+     "value": 90,
+     "suffix": "+",
+     "label": "languages",
+     "countAt": "w:ninety",
+     "countDur": 0.9,
+     "delta": "+20 vs v3",
+     "color": "data"
+    }
+   ]
+  },
+  {
+   "id": "rank",
+   "chapter": "proof",
+   "at": "L3",
+   "transition": {
+    "type": "whip"
+   },
+   "elements": [
+    {
+     "type": "kicker",
+     "key": "src",
+     "at": "L3",
+     "text": "ElevenLabs says",
+     "align": "center"
+    },
+    {
+     "type": "stamp",
+     "key": "one",
+     "at": "w:number",
+     "text": "#1",
+     "sub": "Artificial Analysis voice arena",
+     "color": "accent"
+    },
+    {
+     "type": "chips",
+     "key": "loop",
+     "at": "L4",
+     "items": [
+      {
+       "text": "\u2026but there's one catch",
+       "highlight": true
+      }
+     ]
+    }
+   ],
+   "camera": {
+    "punch": [
+     "w:arena"
+    ]
+   }
+  },
+  {
+   "id": "blind",
+   "chapter": "proof",
+   "at": "L5",
+   "transition": {
+    "type": "push",
+    "dir": "up"
+   },
+   "elements": [
+    {
+     "type": "kicker",
+     "key": "k",
+     "at": "L5",
+     "text": "Blind tests vs rivals",
+     "align": "center"
+    },
+    {
+     "type": "number",
+     "key": "pct",
+     "at": "w:blind",
+     "value": 75,
+     "suffix": "%",
+     "label": "of listeners preferred v4",
+     "countAt": "w:75%",
+     "countDur": 1.0,
+     "source": "ElevenLabs' own test",
+     "color": "accent"
+    },
+    {
+     "type": "chips",
+     "key": "rivals",
+     "at": "w:preferred",
+     "items": [
+      "Cartesia",
+      "Inworld",
+      "Google Gemini TTS"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tags",
+   "chapter": "new",
+   "at": "L6",
+   "transition": {
+    "type": "push"
+   },
+   "elements": [
+    {
+     "type": "title",
+     "key": "t",
+     "at": "L6",
+     "text": "Direct it like an *actor*",
+     "size": 96
+    },
+    {
+     "type": "terminal",
+     "key": "term",
+     "at": "w:direct",
+     "title": "eleven_v4",
+     "lines": [
+      "$ [excited] It just dropped!",
+      "$ [whispers] ...but there's a catch."
+     ],
+     "typeAt": "w:direct"
+    },
+    {
+     "type": "chips",
+     "key": "tagchips",
+     "at": "w:tags",
+     "items": [
+      "[excited]",
+      "[whispers]",
+      "[laughs]",
+      "[sighs]"
+     ],
+     "itemsAt": [
+      "w:excited",
+      "w:whispers",
+      "w:whispers+0.35",
+      "w:whispers+0.6"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "clone",
+   "chapter": "new",
+   "at": "L7",
+   "transition": {
+    "type": "push",
+    "dir": "up"
+   },
+   "elements": [
+    {
+     "type": "number",
+     "key": "ten",
+     "at": "L7",
+     "value": 10,
+     "suffix": " s",
+     "label": "of audio to clone a voice",
+     "countAt": "w:10 seconds",
+     "countDur": 0.7,
+     "color": "data"
+    },
+    {
+     "type": "wave",
+     "key": "wave",
+     "at": "w:clones",
+     "color": "accent"
+    }
+   ]
+  },
+  {
+   "id": "turbo",
+   "chapter": "new",
+   "at": "L8",
+   "transition": {
+    "type": "push"
+   },
+   "elements": [
+    {
+     "type": "bars",
+     "key": "lat",
+     "at": "L8",
+     "title": "Time to first speech",
+     "suffix": " ms",
+     "items": [
+      {
+       "label": "Eleven v4 Turbo",
+       "value": 150,
+       "highlight": true
+      },
+      {
+       "label": "Fastest rival tested",
+       "value": 262
+      },
+      {
+       "label": "Slowest rival tested",
+       "value": 814
+      }
+     ],
+     "itemsAt": [
+      "w:Turbo",
+      "w:talk",
+      "w:about"
+     ]
+    },
+    {
+     "type": "text",
+     "key": "src",
+     "at": "w:150 ms",
+     "text": "ElevenLabs' own measurement, Sep 2026",
+     "align": "center",
+     "size": 44
+    }
+   ]
+  },
+  {
+   "id": "catch",
+   "chapter": "catch",
+   "at": "L9",
+   "transition": {
+    "type": "wipe"
+   },
+   "elements": [
+    {
+     "type": "catch",
+     "key": "c",
+     "at": "L9",
+     "text": "*SSML* break tags don't work in v4. Pauses come from tags and punctuation.",
+     "source": "Source: ElevenLabs v4 prompting docs"
+    },
+    {
+     "type": "list",
+     "key": "l",
+     "at": "w:SSML",
+     "items": [
+      {
+       "text": "<break time=\"1s\" />",
+       "icon": "x",
+       "color": "bad"
+      },
+      {
+       "text": "[pause]   ...   \u2014",
+       "icon": "check",
+       "color": "data"
+      }
+     ],
+     "itemsAt": [
+      "w:SSML",
+      "w:Pauses"
+     ]
+    }
+   ],
+   "camera": {
+    "punch": [
+     "w:work"
+    ]
+   }
+  },
+  {
+   "id": "verdict",
+   "chapter": "verdict",
+   "at": "L10",
+   "transition": {
+    "type": "push"
+   },
+   "elements": [
+    {
+     "type": "verdict",
+     "key": "v",
+     "at": "L10",
+     "use": "Narration that needs real acting",
+     "skip": "Your pipeline depends on SSML timing",
+     "useAt": "L10",
+     "skipAt": "w:Skip"
+    }
+   ],
+   "camera": {
+    "punch": [
+     "w:real",
+     "w:timing"
+    ]
+   }
+  },
+  {
+   "id": "loop",
+   "chapter": "verdict",
+   "at": "L11",
+   "transition": {
+    "type": "whip",
+    "dir": "right"
+   },
+   "elements": [
+    {
+     "type": "specCard",
+     "key": "card",
+     "at": "L11",
+     "name": "Eleven v4",
+     "maker": "ElevenLabs",
+     "date": "Sep 28, 2026",
+     "mono": "XI",
+     "flag": "NEW",
+     "badges": [
+      "text to speech",
+      "v4 + Turbo"
+     ],
+     "stats": [
+      [
+       "Languages",
+       "90+"
+      ],
+      [
+       "Voice clone",
+       "10 s"
+      ],
+      [
+       "Turbo latency",
+       "~150 ms",
+       "accent"
+      ],
+      [
+       "SSML breaks",
+       "No"
+      ]
+     ],
+     "statsAt": [
+      "L11+0.25",
+      "L11+0.45",
+      "L11+0.65",
+      "L11+0.85"
+     ]
+    }
+   ]
+  }
+ ]
+}

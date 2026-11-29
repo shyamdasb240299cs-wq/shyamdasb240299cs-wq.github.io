@@ -1,0 +1,34 @@
+{
+  "name": "THE DROP",
+  "handle": "@thedrop",
+  "tagline": "AI launches, decoded",
+  "note": "Working name. Change name/handle/tagline to the user's channel; colours below are the house style.",
+  "colors": {
+    "bg": "#0A0D14",
+    "bgGlow": "#141B2C",
+    "grid": "#8FA3C7",
+    "panel": "#121826",
+    "panelHi": "#18203A",
+    "line": "#26304A",
+    "text": "#F3F5FA",
+    "muted": "#8B95AB",
+    "accent": "#FF5A36",
+    "data": "#38D9E8",
+    "good": "#3DDC97",
+    "bad": "#FF4D6A",
+    "warn": "#FFB547"
+  },
+  "fonts": {
+    "display": "Sora",
+    "body": "Inter",
+    "mono": "JetBrains Mono"
+  },
+  "chapters": {
+    "drop": "DROP",
+    "place": "PLACE",
+    "proof": "PROOF",
+    "new": "NEW",
+    "catch": "CATCH",
+    "verdict": "VERDICT"
+  }
+}

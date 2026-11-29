@@ -1,0 +1,40 @@
+{
+  "id": "001-eleven-v4",
+  "concept": "ElevenLabs launched Eleven v4: AI voices you can direct like an actor. What changed, the proof, and the one catch.",
+  "title_options": [
+    "Eleven v4: AI Voices That Take Direction",
+    "Eleven v4 Just Made AI Voices Act",
+    "Eleven v4 vs v3: 90 Languages and One Catch"
+  ],
+  "subject": {"name": "Eleven v4", "maker": "ElevenLabs", "date": "Sep 28, 2026", "tint": "#EDE9E1", "mono": "XI"},
+  "voice": {"model": "eleven_v4", "notes": "Energetic explainer voice; Stability around the middle; generate 2–3 takes and keep the one with the cleanest 'Eleven V-four'."},
+  "sources": [
+    {"label": "ElevenLabs blog: Introducing Eleven v4 (Sep 28, 2026)", "url": "https://elevenlabs.io/blog/eleven-v4"},
+    {"label": "TechCrunch: ElevenLabs' new v4 speech model… 90 languages (Sep 28, 2026)", "url": "https://techcrunch.com/2026/09/28/elevenlabs-new-v4-speech-model-supports-more-expression-control-and-90-languages/"},
+    {"label": "ElevenLabs docs: Eleven v4 prompting best practices", "url": "https://elevenlabs.io/docs/best-practices/prompting/eleven-v4"}
+  ],
+  "lines": [
+    {"id": "L1", "beat": "drop", "text": "[excited] Eleven V-four just dropped, [short pause] and AI voices finally take DIRECTION.",
+     "display": {"Eleven V-four": "Eleven v4"}, "visual": "Spec card already on screen at frame 0; title 'AI voices that take direction' writes on."},
+    {"id": "L2", "beat": "place", "text": "[confident] It follows Eleven V-three, and jumps from seventy to more than ninety languages.",
+     "display": {"Eleven V-three": "Eleven v3", "seventy": "70", "ninety": "90"}, "visual": "Ladder v3 → v4 slots in; counter 70 → 90+."},
+    {"id": "L3", "beat": "proof", "text": "[amazed] ElevenLabs says it ranks number one on Artificial Analysis' voice arena.",
+     "display": {"number one": "#1"}, "visual": "#1 stamp slams with the source."},
+    {"id": "L4", "beat": "proof", "text": "[curious] But there's one catch.",
+     "display": {}, "visual": "'one catch' chip blinks: the open loop."},
+    {"id": "L5", "beat": "proof", "text": "[confident] In ElevenLabs' own blind tests, listeners preferred it about seventy-five percent of the time.",
+     "display": {"seventy-five percent": "75%"}, "visual": "75% counter, rivals as chips."},
+    {"id": "L6", "beat": "new", "text": "[snappy] What's new? You direct it with tags, like excited, [short pause] or whispers.",
+     "display": {}, "visual": "Terminal shows a tagged script; tag chips pop on each word."},
+    {"id": "L7", "beat": "new", "text": "[amazed] It clones a voice from just TEN seconds of audio.",
+     "display": {"ten seconds": "10 seconds"}, "visual": "10 s counter over a live waveform."},
+    {"id": "L8", "beat": "new", "text": "[confident] And ElevenLabs measured Turbo starting to talk in about one hundred fifty milliseconds.",
+     "display": {"one hundred fifty milliseconds": "150 ms"}, "visual": "Bars: 150 ms vs rivals 262–814 ms."},
+    {"id": "L9", "beat": "catch", "text": "[serious] The catch? [short pause] SSML break tags don't work in V-four. Pauses come from tags and punctuation.",
+     "display": {"V-four": "v4"}, "visual": "THE CATCH stamp; <break> crossed out, [pause] ticked."},
+    {"id": "L10", "beat": "verdict", "text": "[warm, confident] Use it for narration that needs real acting. [short pause] Skip it if your pipeline depends on SSML timing.",
+     "display": {}, "visual": "Verdict rows: use it for / skip if."},
+    {"id": "L11", "beat": "verdict", "text": "[playful] Remember the name... Eleven V-four.",
+     "display": {"Eleven V-four": "Eleven v4"}, "visual": "Spec card flips back with its stats filled in; loops to frame 0."}
+  ]
+}
