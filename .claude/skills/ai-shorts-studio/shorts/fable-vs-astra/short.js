@@ -16,9 +16,9 @@
   'use strict';
   const K = G.Stickman;
   const W = 1080, H = 1920, GY = 1290, S0 = 2.85, CAMX = 10;
-  const C = {bg: '#17191E', panel: '#1F232A', ink: '#F3EFE6', muted: '#A4A7AF', dim: '#5F636C', line: '#3A3F4A', accent: '#FF7847',
+  const C = {bg: '#121417', panel: '#272C33', ink: '#F3EFE6', muted: '#A4A7AF', dim: '#5F636C', line: '#3A3F4A', accent: '#FF7847',
     yellow: '#FFD84D', mint: '#4FE3B0', sky: '#6EC1FF', red: '#FF5A5F', green: '#5EE08A', paper: '#F4EFE3', paperLine: '#B9B2A3', pink: '#FF8FB8',
-    note: '#1E1E24', fable: '#EC7B3F', astra: '#E9EDF3', gpt: '#E9EDF2', desk: '#22262D', term: '#0D1013', gold: '#FFD84D', silver: '#C9D2DE'};
+    note: '#1E1E24', fable: '#EC7B3F', astra: '#E9EDF3', gpt: '#E9EDF2', desk: '#4A3223', term: '#0D1013', gold: '#FFD84D', silver: '#C9D2DE'};
   const FS = '"Bricolage Slam", Impact, sans-serif', FH = '"Shantell Hand", "Comic Sans MS", cursive', FM = '"JetBrains Mono", ui-monospace, monospace';
 
   // ------------------------------------------------------------------ small helpers
@@ -55,9 +55,57 @@
     ctx.font = `${o.weight || 800} ${o.size}px ${o.font || FS}`; ctx.textAlign = o.align || 'center'; ctx.textBaseline = o.base || 'alphabetic';
     if (REG.on && o.reg !== false && (o.alpha == null || o.alpha > 0.3)) { const w = ctx.measureText(s).width, k = o.scale != null ? o.scale : 1, al = o.align || 'center';
       const xa = al === 'center' ? -w / 2 : al === 'right' ? -w : 0, mid = o.base === 'middle'; reg(x + xa * k, y - (mid ? 0.4 : 0.74) * o.size * k, x + (xa + w) * k, y + (mid ? 0.4 : 0.18) * o.size * k, s); }
-    if (o.stroke !== false) { ctx.lineJoin = 'round'; ctx.lineWidth = o.sw || Math.max(4, o.size * 0.15); ctx.strokeStyle = o.strokeColor || 'rgba(9,10,13,0.96)'; ctx.strokeText(s, 0, 0); }
-    ctx.fillStyle = o.color || C.ink; ctx.fillText(s, 0, 0); ctx.restore();
+    const col = o.color || C.ink, lw = o.sw || Math.max(4, o.size * 0.15), kc = o.strokeColor || 'rgba(9,10,13,0.96)';
+    if (o.d3 !== false && o.stroke !== false && (o.font || FS) === FS && o.size >= 24 && HEX(col)) { // 3D: an extruded side, a lit face, a gloss
+      const depth = Math.max(2, Math.round(o.size * 0.06)), side = shadeHex(col, -0.58), top = o.base === 'middle' ? -o.size * 0.38 : -o.size * 0.74, bot = o.base === 'middle' ? o.size * 0.36 : 0;
+      ctx.lineJoin = 'round'; ctx.lineWidth = lw; ctx.strokeStyle = kc;
+      for (let i = depth; i >= 1; i--) { ctx.strokeText(s, i * 0.5, i); ctx.fillStyle = side; ctx.fillText(s, i * 0.5, i); }
+      ctx.strokeText(s, 0, 0);
+      let g = ctx.createLinearGradient(0, top, 0, bot); g.addColorStop(0, shadeHex(col, 0.45)); g.addColorStop(1, shadeHex(col, -0.08)); ctx.fillStyle = g; ctx.fillText(s, 0, 0);
+      g = ctx.createLinearGradient(0, top, 0, top + (bot - top) * 0.5); g.addColorStop(0, 'rgba(255,255,255,0.42)'); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.fillText(s, 0, 0);
+    } else {
+      if (o.stroke !== false) { ctx.lineJoin = 'round'; ctx.lineWidth = lw; ctx.strokeStyle = kc; ctx.strokeText(s, 0, 0); }
+      ctx.fillStyle = col; ctx.fillText(s, 0, 0);
+    }
+    ctx.restore();
   }
+  const HEX = h => { const m = /^#([0-9a-f]{6})$/i.exec(h || ''); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; };
+  const shadeHex = (h, f) => `rgb(${HEX(h).map(v => Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f)).join(',')})`;
+
+  // ------------------------------------------------------------------ lit layers (the 3D polish) on pooled offscreen canvases
+  /* Fast enough for every frame: layers are full-frame canvases reused by size; edge light is worked out at half
+     resolution (upscaling softens it, no blur filter), cast shadows and the chalk bloom at quarter resolution. */
+  const LITS = {k: 1, pools: {}, use: {}};
+  function poolCv(w, h) { const key = w + 'x' + h, list = LITS.pools[key] || (LITS.pools[key] = []), i = LITS.use[key] || 0; LITS.use[key] = i + 1;
+    let c = list[i]; if (!c) { c = document.createElement('canvas'); c.width = w; c.height = h; list.push(c); }
+    const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.filter = 'none'; x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.clearRect(0, 0, w, h); return c; }
+  function layerFull() { const k = LITS.k, c = poolCv(Math.round(W * k), Math.round(H * k)), x = c.getContext('2d'); x.setTransform(k, 0, 0, k, 0, 0); return {c, x}; }
+  function scaled(src, f) { const c = poolCv(Math.max(1, Math.ceil(src.width * f)), Math.max(1, Math.ceil(src.height * f))); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c; }
+  function tintOf(src, col) { const c = poolCv(src.width, src.height), x = c.getContext('2d'); x.drawImage(src, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); return c; }
+  // light the band of the shapes in the half-res mask Mh that faces (-ux, -uy), laid over layer L's own pixels
+  function edgeLight(L, Mh, ux, uy, d, col, a) { const k = LITS.k * Mh.width / L.c.width, E = tintOf(Mh, col), ex = E.getContext('2d'); ex.globalCompositeOperation = 'destination-out'; ex.drawImage(Mh, ux * d * k, uy * d * k);
+    const x = L.x; x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-atop'; x.globalAlpha = a; x.imageSmoothingQuality = 'high'; x.drawImage(E, 0, 0, L.c.width, L.c.height); x.restore(); }
+  function castOn(ctx, L, dx, dy, a) { const q = scaled(L.c, 0.25), x = q.getContext('2d'); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#020504'; x.fillRect(0, 0, q.width, q.height);
+    ctx.save(); ctx.globalAlpha *= a; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(q, dx, dy, W, H); ctx.restore(); }
+  const putLayer = (ctx, L) => ctx.drawImage(L.c, 0, 0, W, H);
+  /* Props drawn by fn(ctx) as one lit group: a key light from the top left (a highlight along upper-left edges,
+     a shade along lower-right ones), a soft falloff to the floor, and a shadow cast on the board. */
+  function litGroup(ctx, fn) {
+    const L = layerFull(); fn(L.x);
+    const Mh = scaled(L.c, 0.5);
+    edgeLight(L, Mh, -1, -1, 2.6, '#14101C', 0.3);
+    edgeLight(L, Mh, 1, 1, 1.8, '#FFFFFF', 0.62);
+    const x = L.x; x.save(); x.globalCompositeOperation = 'source-atop'; const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(255,250,235,0.07)'); g.addColorStop(0.55, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,8,4,0.14)'); x.fillStyle = g; x.fillRect(0, 0, W, H); x.restore();
+    castOn(ctx, L, 9, 7, 0.42);
+    putLayer(ctx, L);
+  }
+  // handwriting goes to a chalk layer: flat (chalk is not shiny), broken up by dust, with a faint dust bloom
+  const CHALK = {on: false, L: null};
+  function chalkBegin() { CHALK.L = layerFull(); CHALK.on = true; }
+  function chalkEnd(ctx) { CHALK.on = false; const L = CHALK.L; CHALK.L = null; if (!L) return;
+    if (DUST) { const x = L.x; x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'destination-out'; x.globalAlpha = 0.5; x.drawImage(DUST, 0, 0, L.c.width, L.c.height); x.restore(); }
+    const B = scaled(L.c, 0.25); ctx.save(); ctx.globalAlpha *= 0.3; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(B, 0, 0, W, H); ctx.restore();
+    putLayer(ctx, L); }
   function fitSize(ctx, s, sizePx, font, weight, maxPx) { if (!maxPx) return sizePx; ctx.save(); ctx.font = `${weight || 800} ${sizePx}px ${font || FS}`; const w = ctx.measureText(s).width; ctx.restore(); return w > maxPx ? sizePx * maxPx / w : sizePx; }
   const wtxt = (ctx, V, s, x, y, sizeCm, o = {}) => { const q = PT(V, x, y); const size = fitSize(ctx, s, sizeCm * V.s, o.font, o.weight, o.maxW ? o.maxW * V.s : 0);
     txt(ctx, s, q[0], q[1], Object.assign({}, o, {size, sw: o.swCm ? o.swCm * V.s * size / (sizeCm * V.s) : undefined})); };
@@ -72,7 +120,7 @@
   const DAZE = K.face({open: 0.55, happy: -0.5, curve: 0.25, mouthOpen: 0.35, shape: 'wave', browTilt: 14, browY: 0.2, sweat: 0.5, wide: 1, gaze: [0, 0.3]});
   const OUT = K.face({happy: -1, curve: -0.2, mouthOpen: 0.6, shape: 'o', browY: 0.6, wide: 1.1, sweat: 0.8});
   const BLOW = K.face({curve: 0.4, mouthOpen: 0.5, shape: 'o', open: 0.8, wide: 0.7, browY: 0.3});
-  let textureCv = null, vignetteCv = null, sheets = [];
+  let textureCv = null, vignetteCv = null, sheets = [], BOARD = null, DUST = null;
 
   function wt(line, word, k = 0, which = 'start') {
     const nz = s => String(s || '').toLowerCase().replace(/[^a-z0-9%$]/g, '');
@@ -552,12 +600,40 @@
     vignetteCv = document.createElement('canvas'); vignetteCv.width = W; vignetteCv.height = H;
     const v = vignetteCv.getContext('2d'), g = v.createRadialGradient(W / 2, H * 0.45, H * 0.25, W / 2, H * 0.5, H * 0.72);
     g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.42)'); v.fillStyle = g; v.fillRect(0, 0, W, H);
+    // chalk dust: a fine grain that breaks up the handwriting
+    DUST = document.createElement('canvas'); DUST.width = W; DUST.height = H; const dx = DUST.getContext('2d'), di = dx.createImageData(W, H);
+    for (let i = 0; i < di.data.length; i += 4) { const r = rnd(i, 23); di.data[i + 3] = r > 0.5 ? Math.round(255 * Math.pow((r - 0.5) / 0.5, 1.4)) : 0; } dx.putImageData(di, 0, 0);
   }
-  function background(ctx) { ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H); if (textureCv) ctx.drawImage(textureCv, 0, 0, W, H); }
+  function background(ctx) { if (!BOARD || BOARD.width !== Math.round(W * LITS.k)) buildBoard(); ctx.drawImage(BOARD, 0, 0, W, H); }
+  /* The blackboard (drawn once per resolution): near-black slate with soft dark mottling, the faintest chalk
+     residue, a few dust specks, a light from above, and a wooden frame with a chalk tray. */
+  function buildBoard() {
+    const k = LITS.k, c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k); const x = c.getContext('2d'); x.setTransform(k, 0, 0, k, 0, 0);
+    let g = x.createRadialGradient(W / 2, H * 0.42, 60, W / 2, H * 0.5, H * 0.78); g.addColorStop(0, '#1C1F24'); g.addColorStop(0.6, '#141619'); g.addColorStop(1, '#0B0C0E'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 40; i++) { const cx = rnd(i, 301) * W, cy = rnd(i, 302) * H, r = 140 + rnd(i, 303) * 380, light = rnd(i, 304) > 0.6;
+      const q = x.createRadialGradient(cx, cy, 0, cx, cy, r); q.addColorStop(0, light ? 'rgba(220,226,232,0.018)' : 'rgba(0,0,0,0.16)'); q.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = q; x.fillRect(cx - r, cy - r, 2 * r, 2 * r); }
+    x.save(); x.filter = `blur(${(14 * k).toFixed(1)}px)`; x.lineCap = 'round';
+    for (let i = 0; i < 8; i++) { const cx = rnd(i, 311) * W, cy = 150 + rnd(i, 312) * (H - 300), R = 160 + rnd(i, 313) * 270, a0 = rnd(i, 314) * 6.28, sw = 1.1 + rnd(i, 315) * 1.7;
+      x.strokeStyle = `rgba(225,230,236,${(0.008 + rnd(i, 316) * 0.01).toFixed(3)})`; x.lineWidth = 80 + rnd(i, 317) * 100; x.beginPath(); x.arc(cx, cy, R, a0, a0 + sw); x.stroke(); }
+    x.restore();
+    for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(230,234,238,${(0.02 + rnd(i, 331) * 0.04).toFixed(3)})`; x.beginPath(); x.arc(rnd(i, 333) * W, rnd(i, 334) * H, 0.6 + rnd(i, 332) * 1.3, 0, 7); x.fill(); }
+    if (textureCv) { x.globalAlpha = 0.55; x.drawImage(textureCv, 0, 0, W, H); x.globalAlpha = 1; }
+    g = x.createRadialGradient(W / 2, -100, 40, W / 2, 240, 1150); g.addColorStop(0, 'rgba(255,248,230,0.08)'); g.addColorStop(1, 'rgba(255,248,230,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+    // the wooden frame (left, right, top) and a chalk tray at the foot, with a soft inner shadow on the board
+    const F = 16, wood = (x0, y0, w, h, vert) => { const q = vert ? x.createLinearGradient(x0, 0, x0 + w, 0) : x.createLinearGradient(0, y0, 0, y0 + h); q.addColorStop(0, '#7A5537'); q.addColorStop(0.35, '#5C3D26'); q.addColorStop(1, '#3A2516');
+      x.fillStyle = q; x.fillRect(x0, y0, w, h); x.save(); x.globalAlpha = 0.18; x.strokeStyle = '#2A190E'; x.lineWidth = 1.2; for (let i = 0; i < 6; i++) { x.beginPath(); if (vert) { x.moveTo(x0 + 2 + i * (w - 4) / 5, y0); x.lineTo(x0 + 2 + i * (w - 4) / 5 + Math.sin(i) * 2, y0 + h); } else { x.moveTo(x0, y0 + 2 + i * (h - 4) / 5); x.lineTo(x0 + w, y0 + 2 + i * (h - 4) / 5 + Math.sin(i) * 2); } x.stroke(); } x.restore(); };
+    x.save(); x.shadowColor = 'rgba(0,0,0,0.6)'; x.shadowBlur = 18; x.strokeStyle = 'rgba(0,0,0,0.6)'; x.lineWidth = 6; x.strokeRect(F - 3, F - 3, W - 2 * F + 6, H - 2 * F + 6); x.restore();
+    wood(0, 0, W, F, false); wood(0, 0, F, H, true); wood(W - F, 0, F, H, true);
+    const TY = H - 52; wood(0, TY, W, 52, false); x.fillStyle = 'rgba(255,230,200,0.18)'; x.fillRect(0, TY, W, 3); x.fillStyle = 'rgba(0,0,0,0.35)'; x.fillRect(0, TY - 6, W, 6);
+    [[300, '#F3EFE6', 120], [470, '#FFD84D', 84], [600, '#FF8FB8', 66], [760, '#F3EFE6', 54]].forEach(([cx, col, L]) => { x.save(); x.translate(cx, TY + 20); x.rotate(-0.04); x.fillStyle = 'rgba(0,0,0,0.35)'; x.fillRect(-L / 2 + 3, 6, L, 12);
+      const q = x.createLinearGradient(0, -7, 0, 7); q.addColorStop(0, '#FFFFFF'); q.addColorStop(0.4, col); q.addColorStop(1, shadeHex(col, -0.35)); x.fillStyle = q; x.beginPath(); x.roundRect(-L / 2, -7, L, 14, 7); x.fill(); x.restore(); });
+    x.save(); x.translate(160, TY + 10); x.fillStyle = 'rgba(0,0,0,0.4)'; x.fillRect(-58, 14, 120, 18); x.fillStyle = '#2E3440'; x.fillRect(-60, -10, 120, 24); x.fillStyle = '#C9B79A'; x.fillRect(-60, 8, 120, 10); x.fillStyle = 'rgba(255,255,255,0.15)'; x.fillRect(-60, -10, 120, 4); x.restore();
+    BOARD = c;
+  }
   function floor(ctx, V, n) {
     const x0 = (0 - V.x) / V.s - 40, x1 = (W - V.x) / V.s + 40, pts = [];
     for (let x = Math.floor(x0 / 30) * 30; x <= x1; x += 30) { const q = PT(V, x, 0); pts.push([q[0], q[1] + 1]); }
-    ctx.save(); ctx.strokeStyle = '#4A505C'; ctx.lineWidth = Math.max(2, V.s * 0.75); ctx.lineCap = 'round'; sketchy(ctx, pts, n * 5, 0.6); ctx.stroke();
+    ctx.save(); ctx.strokeStyle = 'rgba(222,236,228,0.42)'; ctx.lineWidth = Math.max(2, V.s * 0.75); ctx.lineCap = 'round'; sketchy(ctx, pts, n * 5, 0.6); ctx.stroke();
     ctx.globalAlpha = 0.3; ctx.lineWidth = Math.max(1, V.s * 0.4);
     for (let x = Math.floor(x0 / 55) * 55; x < x1; x += 55) { const q = PT(V, x, 0); ctx.beginPath(); ctx.moveTo(q[0] + 4, q[1] + 6 * V.s * 0.3); ctx.lineTo(q[0] - 10, q[1] + 24 * V.s * 0.3); ctx.stroke(); }
     ctx.restore();
@@ -586,10 +662,11 @@
     if (o.maxW) { const w0 = penLay(text, size, t0, dur, o.align).w; if (w0 > o.maxW) size = size * o.maxW / w0; }
     const lay = penLay(text, size, t0, dur, o.align), q = PT(V, x, y);
     if (o.alpha == null || o.alpha > 0.3) reg(q[0] + lay.box.x0 * V.s, q[1] + lay.box.y0 * V.s, q[0] + lay.box.x1 * V.s, q[1] + lay.box.y1 * V.s, text);
-    ctx.save(); ctx.translate(q[0], q[1]); ctx.scale(V.s, V.s); if (o.alpha != null) ctx.globalAlpha *= clamp(o.alpha);
-    if (o.halo !== false) { ctx.save(); ctx.globalAlpha *= 0.9; K.penInk(ctx, lay, t, {color: C.bg, width: size * (o.weight || 0.15) + 1.6, seed: o.seed || 3}); ctx.restore(); }
-    K.penInk(ctx, lay, t, {color: o.color || C.ink, width: size * (o.weight || 0.15), seed: o.seed || 3});
-    ctx.restore(); return lay;
+    const X = CHALK.on && CHALK.L ? CHALK.L.x : ctx, chalk = X !== ctx;
+    X.save(); if (chalk) X.globalAlpha = ctx.globalAlpha; X.translate(q[0], q[1]); X.scale(V.s, V.s); if (o.alpha != null) X.globalAlpha *= clamp(o.alpha);
+    if (o.halo !== false && !chalk) { X.save(); X.globalAlpha *= 0.9; K.penInk(X, lay, t, {color: C.bg, width: size * (o.weight || 0.15) + 1.6, seed: o.seed || 3}); X.restore(); }
+    K.penInk(X, lay, t, {color: o.color || C.ink, width: size * (o.weight || 0.15) * (chalk ? 1.12 : 1), seed: o.seed || 3});
+    X.restore(); return lay;
   }
   function underline(ctx, V, x0, x1, y, t, t0, dur, color, seed) {
     const u = eo(P(t, t0, t0 + dur)); if (u <= 0) return;
@@ -892,14 +969,14 @@
   const DESKW = 92, DESKH = 74, LID = {w: 30, h: 19, y: 77};
   function chairBack(ctx, V, cx, n) {
     const tl = PT(V, cx - 20, 98), br = PT(V, cx + 20, 46);
-    ctx.save(); ctx.fillStyle = '#2B2F38'; ctx.strokeStyle = '#59606C'; ctx.lineWidth = Math.max(2, V.s * 0.7);
+    ctx.save(); ctx.fillStyle = '#3A3F48'; ctx.strokeStyle = '#7A8290'; ctx.lineWidth = Math.max(2, V.s * 0.7);
     sketchy(ctx, boxPts(tl[0], tl[1], br[0] - tl[0], br[1] - tl[1]), n * 3 + cx | 0, 0.6, true); ctx.fill(); ctx.stroke(); ctx.restore();
   }
   function deskFront(ctx, V, cx, n) {
     const tl = PT(V, cx - DESKW / 2, DESKH), br = PT(V, cx + DESKW / 2, 0), top = PT(V, cx - DESKW / 2 - 4, DESKH + 3);
     ctx.save(); ctx.lineJoin = 'round'; ctx.fillStyle = C.desk; ctx.strokeStyle = C.ink; ctx.lineWidth = Math.max(2, V.s * 0.75);
     sketchy(ctx, boxPts(tl[0], tl[1], br[0] - tl[0], br[1] - tl[1]), n * 3 + 31 + cx | 0, 0.7, true); ctx.fill(); ctx.stroke();
-    const tw = (DESKW + 8) * V.s, th = 4 * V.s; ctx.fillStyle = '#343943'; sketchy(ctx, boxPts(top[0], top[1], tw, th, 2), n * 3 + 37 + cx | 0, 0.5, true); ctx.fill(); ctx.stroke();
+    const tw = (DESKW + 8) * V.s, th = 4 * V.s; ctx.fillStyle = '#7A5538'; sketchy(ctx, boxPts(top[0], top[1], tw, th, 2), n * 3 + 37 + cx | 0, 0.5, true); ctx.fill(); ctx.stroke();
     ctx.globalAlpha = 0.5; ctx.beginPath(); ctx.moveTo(tl[0] + 8 * V.s, tl[1] + 20 * V.s); ctx.lineTo(br[0] - 8 * V.s, tl[1] + 20 * V.s); ctx.stroke(); ctx.globalAlpha = 1;
     ctx.restore();
   }
@@ -1074,23 +1151,57 @@
       if (sc === 'A') { const al = t - T.alive; if (al > 0 && al < 0.8) dyn.squash *= 1 - 0.16 * Math.exp(-al * 5.5) * Math.cos(al * 24); }
       for (const tb of BONKS[who]) { const v = t - tb; if (v > 0 && v < 0.4) dyn.squash *= 1 - 0.06 * Math.exp(-v * 10) * Math.cos(v * 30); }
     }
-    const st = Object.assign({}, who === 'a' ? ASTRA : FABLE, hairFx(who, t), {face: faceAt(who, sc, t), time: t, extras: build ? build(p) : [], floor: floorAt(who, sc, t), handShape: handShapeAt(who, sc, t)});
+    const extras = build ? build(p) : [];
+    const st = Object.assign({}, who === 'a' ? ASTRA : FABLE, hairFx(who, t), {face: faceAt(who, sc, t), time: t, extras, floor: floorAt(who, sc, t), handShape: handShapeAt(who, sc, t), bg: C.bg, shadow: false});
     if (sc === 'A' && t < T.drawEnd) st.reveal = clamp((t - T.draw0) / (T.drawEnd - T.draw0), 0, 0.999);
-    const o = K.draw(ctx, p, V, st, n + (who === 'f' ? 7 : 0), dyn);
+    // the figure's box on screen, generous enough for hair, hands and held props
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let j = 0; j < K.J; j++) { const q = PT(V, p.p[j * 3], p.p[j * 3 + 1], p.p[j * 3 + 2]); x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+    const m = (extras.length ? 140 : 62) * V.s; x0 = Math.max(0, Math.floor(x0 - m)); y0 = Math.max(0, Math.floor(y0 - m)); x1 = Math.min(W, Math.ceil(x1 + m)); y1 = Math.min(H, Math.ceil(y1 + m * 0.6));
+    if (st.reveal == null || st.reveal > 0.6) floorShadows(ctx, V, p, st.floor, st.reveal == null ? 1 : (st.reveal - 0.6) / 0.4);
+    if (x1 - x0 < 2 || y1 - y0 < 2) return {o: {}, p};
+    const seed = n + (who === 'f' ? 7 : 0), L = layerFull(), M = layerFull();
+    const o = K.draw(L.x, p, V, st, seed, dyn);
+    K.draw(M.x, p, V, Object.assign({}, st, {gap: 0}), seed, dyn); // the bare strokes: where the light falls
+    const Mh = scaled(M.c, 0.5);
+    edgeLight(L, Mh, -1, -1, 2.8, '#140F1C', 0.3);   // tubes: a soft shade on the lower right
+    edgeLight(L, Mh, 1, 1, 1.8, '#FFFFFF', 0.85);    // and a highlight on the upper left
+    edgeLight(L, Mh, -1, 0, 2.2, '#A9E6D3', 0.32);   // a cool chalk-light rim from the right
+    if (o.head && !(st.reveal != null && st.reveal < 0.5)) headSphere(L.x, o.head, V);
+    castOn(ctx, L, 10, 6, 0.32);
+    putLayer(ctx, L);
     for (const [w0, w1] of DAZED[who]) dazedStars(ctx, V, p, t, w0, w1);
     return {o, p};
   }
+  // a matte sphere: soft key light from the top left, falloff to the lower right, one small glint
+  function headSphere(X, h, V) { const r = h.r - 1.75 * V.s; if (r <= 2) return;
+    X.save(); X.beginPath(); X.arc(h.x, h.y, r, 0, 7); X.clip();
+    const q = X.createRadialGradient(h.x - r * 0.38, h.y - r * 0.42, r * 0.05, h.x - r * 0.1, h.y - r * 0.1, r * 1.25); q.addColorStop(0, 'rgba(255,255,255,0.15)'); q.addColorStop(0.45, 'rgba(255,255,255,0.03)'); q.addColorStop(1, 'rgba(0,0,0,0.3)');
+    X.fillStyle = q; X.fillRect(h.x - r, h.y - r, 2 * r, 2 * r); X.restore();
+    X.save(); X.translate(h.x - r * 0.52, h.y + r * 0.04); X.rotate(-0.9); X.scale(1, 0.55); const gl = X.createRadialGradient(0, 0, 0, 0, 0, r * 0.13); gl.addColorStop(0, 'rgba(255,255,255,0.6)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+    X.fillStyle = gl; X.beginPath(); X.arc(0, 0, r * 0.13, 0, 7); X.fill(); X.restore(); }
+  function softEllipse(ctx, x, y, rx, ry, a) { if (a <= 0.005 || rx < 0.5) return; ctx.save(); ctx.translate(x, y); ctx.scale(1, ry / rx); const q = ctx.createRadialGradient(0, 0, 0, 0, 0, rx); q.addColorStop(0, `rgba(2,4,3,${a.toFixed(3)})`); q.addColorStop(0.55, `rgba(2,4,3,${(a * 0.6).toFixed(3)})`); q.addColorStop(1, 'rgba(2,4,3,0)'); ctx.fillStyle = q; ctx.beginPath(); ctx.arc(0, 0, rx, 0, 7); ctx.fill(); ctx.restore(); }
+  // soft contact shadows on the floor: one under the body, one under each sole, darker the closer it is to the floor
+  function floorShadows(ctx, V, p, fl, a0) {
+    const lift = Math.min(K.get(p, K.I.lToe)[1], K.get(p, K.I.rToe)[1]) - fl, kk = Math.max(0.35, Math.min(1, 1 - lift / 70));
+    const mid = PT(V, (K.get(p, K.I.lAnkle)[0] + K.get(p, K.I.rAnkle)[0]) / 2, fl, 0);
+    softEllipse(ctx, mid[0], mid[1] + 2, 34 * V.s * kk, 5.5 * V.s * kk, 0.42 * kk * a0);
+    for (const sd of 'lr') { const so = K.soleOf(p, sd), h = Math.min(so.heel[1], so.ball[1]) - fl, a = 0.6 * Math.max(0, 1 - h / 16) * a0; if (a <= 0.01) continue;
+      const q = PT(V, (so.heel[0] + so.tip[0]) / 2, fl, 0); softEllipse(ctx, q[0], q[1] + 1.5, 13 * V.s, 2.8 * V.s, a); }
+  }
   function sceneA(ctx, V, t, n) {
-    REG.view = V; REG.scene = 'A'; background(ctx); floor(ctx, V, n);
+    REG.view = V; REG.scene = 'A'; background(ctx); floor(ctx, V, n); chalkBegin();
     const cx = camera(t, 'A').x; FOC.a = 1 - sm((cx - CAMX) / 40); FOC.f = 1 - sm((CAMX - cx) / 50);
-    header(ctx, V, t, 1 - sm((t - T.wipe1) / 0.2));
-    if (FOC.a > 0.01) { ctx.save(); ctx.globalAlpha *= FOC.a; hundred(ctx, V, t); ctx.restore(); }
-    chart(ctx, V, t, MARK.a, 'STANDARD TEST', T.standard + 0.15, 0.6, 81, T.n81, 70, T.n70, T.agentic - 0.35, n, 'snap');
-    chart(ctx, V, t, MARK.f, 'INTELLIGENCE INDEX', T.overall, 0.85, 65, T.n65, 62, T.n62, T.agentic - 0.35, n, 'deflate');
-    codingRound(ctx, V, t, n);
-    equalsSix(ctx, V, t);
-    pedestals(ctx, V, t, n);
-    priceTag(ctx, V, 'a', t, T.price - 0.5, T.price, T.astra - 0.5, 0.3, 'A'); priceTag(ctx, V, 'f', t, T.price - 0.5, T.price, T.astra - 0.45, 1.7, 'A');
+    litGroup(ctx, c => {
+      header(c, V, t, 1 - sm((t - T.wipe1) / 0.2));
+      if (FOC.a > 0.01) { c.save(); c.globalAlpha *= FOC.a; hundred(c, V, t); c.restore(); }
+      chart(c, V, t, MARK.a, 'STANDARD TEST', T.standard + 0.15, 0.6, 81, T.n81, 70, T.n70, T.agentic - 0.35, n, 'snap');
+      chart(c, V, t, MARK.f, 'INTELLIGENCE INDEX', T.overall, 0.85, 65, T.n65, 62, T.n62, T.agentic - 0.35, n, 'deflate');
+      codingRound(c, V, t, n);
+      equalsSix(c, V, t);
+      pedestals(c, V, t, n);
+      priceTag(c, V, 'a', t, T.price - 0.5, T.price, T.astra - 0.5, 0.3, 'A'); priceTag(c, V, 'f', t, T.price - 0.5, T.price, T.astra - 0.45, 1.7, 'A');
+    });
     // Astra wears the crown until a falling glyph knocks it off; later she holds the terminal
     const A = drawCharacter(ctx, V, t, 'a', 'A', n, p => { const ex = [];
       if (t >= T.first && t < CROWN.off) ex.push({z: headCircle(p).c[2] * V.s + 1, draw: c => { const cr = crownOnHead(p, V); drawCrownAt(c, cr.x, cr.y, cr.ang, V.s, popScale(t, T.first)); }});
@@ -1101,12 +1212,15 @@
     confetti(ctx, V, t);
     bubbleMark(ctx, V, MARK.a + 34, 196, t, T.ranked + 0.3, T.above + 0.9, '?', C.sky);
     bubbleMark(ctx, V, MARK.f - 2, 222, t, T.hundred + 0.27, T.hundred + 0.9, '!?', C.yellow);
-    crownLoose(ctx, V, t);
-    drawPieces(ctx, V, t);
-    crate(ctx, V, t, n);
-    pencils(ctx, V, t, A.o.pen, F.o.pen);
-    eraserSweep(ctx, V, t, T.wipe1);
-    eraserSweep(ctx, V, t, T.agentic - 0.4);
+    litGroup(ctx, c => {
+      crownLoose(c, V, t);
+      drawPieces(c, V, t);
+      crate(c, V, t, n);
+      pencils(c, V, t, A.o.pen, F.o.pen);
+      eraserSweep(c, V, t, T.wipe1);
+      eraserSweep(c, V, t, T.agentic - 0.4);
+    });
+    chalkEnd(ctx);
   }
   function confetti(ctx, V, t) { // a pop of confetti over Astra on "100%"
     const t0 = T.hundred; if (t < t0 || t > t0 + 1.8) return; const u = t - t0, cols = [C.mint, C.yellow, C.pink, C.sky, C.accent];
@@ -1141,43 +1255,49 @@
     brandPencil(ctx, f[0], f[1], angF, L, s, BRAND.claude);
   }
   function sceneB(ctx, V, t, n) {
-    REG.view = V; REG.scene = 'B'; background(ctx); floor(ctx, V, n);
-    const ta = win(t, T.weird - 0.05, T.fTypes - 0.1, 0.12, 0.2);
-    if (ta > 0) { ctx.save(); ctx.globalAlpha *= ta; const wob = Math.sin(t * 9) * 0.05; txt(ctx, "HERE'S THE", 500, 430, {size: 70, color: C.ink, rot: wob, sw: 11}); txt(ctx, 'WEIRD PART', 500, 560, {size: 128, color: C.yellow, rot: -wob, sw: 15, scale: popScale(t, T.weird - 0.05) || 1}); ctx.restore(); }
-    chairBack(ctx, V, DESK.a, n); chairBack(ctx, V, DESK.f, n);
+    REG.view = V; REG.scene = 'B'; background(ctx); floor(ctx, V, n); chalkBegin();
+    litGroup(ctx, c => { chairBack(c, V, DESK.a, n); chairBack(c, V, DESK.f, n); });
     drawCharacter(ctx, V, t, 'a', 'B', n, p => t > T.aQ && t < T.d4 + 1.3 ? [{z: 1e3, draw: c => tinyReceipt(c, V, t, p)}] : []);
     const F = drawCharacter(ctx, V, t, 'f', 'B', n);
-    for (const who of ['a', 'f']) { deskFront(ctx, V, DESK[who], n); laptop(ctx, V, DESK[who], who, n, t); }
-    typingBlur(ctx, V, t);
-    drawSheets(ctx, V, t); billPile(ctx, V, t);
-    const tsA = 1 - sm((t - T.yet2) / 0.25);
-    if (tsA > 0) pen(ctx, V, 'TYPING SPEED', 0, 216, 12, t, T.fTypes + 0.15, 0.5, {color: C.ink, alpha: tsA, maxW: 96});
-    const fv = clamp(0.93 + Math.sin(t * 37) * 0.04 + Math.sin(t * 13) * 0.03, 0, 1) * eo(P(t, T.fTypes, T.fTypes + 0.5)), av = 0.34 * eo(P(t, T.fTypes, T.fTypes + 0.9));
-    gauge(ctx, V, DESK.f, 172, fv, t, T.fTypes, T.yet2 + 0.15, C.red, 'FAST'); gauge(ctx, V, DESK.a, 172, av, t, T.fTypes + 0.15, T.yet2 + 0.15, C.green, 'CALM');
-    stopwatch(ctx, V, DESK.a + 10, 214, '17 MIN', C.mint, t, T.first2 - 0.1, T.explodes - 0.3, true);
-    if (t < T.explodes - 0.05) check(ctx, V, DESK.a + 44, 232, 15, t, T.first2 + 0.1);
-    const mins = Math.min(40, Math.round(17 + (t - (T.first2 - 0.1)) * 20));
-    stopwatch(ctx, V, DESK.f + 10, 184, (t < T.first2 + 1.0 ? mins : 40) + ' MIN', C.fable, t, T.first2 - 0.1, T.because2, false);
-    rainCloud(ctx, V, t, F.p);
-    pen(ctx, V, 'MAX EFFORT', DESK.f + 16, 232, 10, t, T.max - 0.05, 0.5, {color: C.yellow});
-    pen(ctx, V, '1 heavy task =', DESK.f + 16, 214, 9, t, T.heavy, 0.6, {color: C.ink});
-    if (t >= T.d4 - 0.03) { const q = PT(V, DESK.a - 8, 214); txt(ctx, '$4', q[0], q[1], {size: 34 * V.s, color: C.mint, scale: popScale(t, T.d4 - 0.03), rot: 0.06, sw: 2.4 * V.s}); sparkles(ctx, V, [DESK.a - 8, 226], t, T.d4, C.mint, 22); }
+    litGroup(ctx, c => {
+      for (const who of ['a', 'f']) { deskFront(c, V, DESK[who], n); laptop(c, V, DESK[who], who, n, t); }
+      typingBlur(c, V, t);
+      drawSheets(c, V, t); billPile(c, V, t);
+      const tsA = 1 - sm((t - T.yet2) / 0.25);
+      if (tsA > 0) pen(c, V, 'TYPING SPEED', 0, 216, 12, t, T.fTypes + 0.15, 0.5, {color: C.ink, alpha: tsA, maxW: 96});
+      const fv = clamp(0.93 + Math.sin(t * 37) * 0.04 + Math.sin(t * 13) * 0.03, 0, 1) * eo(P(t, T.fTypes, T.fTypes + 0.5)), av = 0.34 * eo(P(t, T.fTypes, T.fTypes + 0.9));
+      gauge(c, V, DESK.f, 172, fv, t, T.fTypes, T.yet2 + 0.15, C.red, 'FAST'); gauge(c, V, DESK.a, 172, av, t, T.fTypes + 0.15, T.yet2 + 0.15, C.green, 'CALM');
+      stopwatch(c, V, DESK.a + 10, 214, '17 MIN', C.mint, t, T.first2 - 0.1, T.explodes - 0.3, true);
+      if (t < T.explodes - 0.05) check(c, V, DESK.a + 44, 232, 15, t, T.first2 + 0.1);
+      const mins = Math.min(40, Math.round(17 + (t - (T.first2 - 0.1)) * 20));
+      stopwatch(c, V, DESK.f + 10, 184, (t < T.first2 + 1.0 ? mins : 40) + ' MIN', C.fable, t, T.first2 - 0.1, T.because2, false);
+      rainCloud(c, V, t, F.p);
+      pen(c, V, 'MAX EFFORT', DESK.f + 16, 232, 10, t, T.max - 0.05, 0.5, {color: C.yellow});
+      pen(c, V, '1 heavy task =', DESK.f + 16, 214, 9, t, T.heavy, 0.6, {color: C.ink});
+      if (t >= T.d4 - 0.03) { const q = PT(V, DESK.a - 8, 214); txt(c, '$4', q[0], q[1], {size: 34 * V.s, color: C.mint, scale: popScale(t, T.d4 - 0.03), rot: 0.06, sw: 2.4 * V.s}); sparkles(c, V, [DESK.a - 8, 226], t, T.d4, C.mint, 22); }
+      const ta = win(t, T.weird - 0.05, T.fTypes - 0.1, 0.12, 0.2);
+      if (ta > 0) { c.save(); c.globalAlpha *= ta; const wob = Math.sin(t * 9) * 0.05; txt(c, "HERE'S THE", 500, 430, {size: 70, color: C.ink, rot: wob, sw: 11}); txt(c, 'WEIRD PART', 500, 560, {size: 128, color: C.yellow, rot: -wob, sw: 15, scale: popScale(t, T.weird - 0.05) || 1}); c.restore(); }
+    });
+    chalkEnd(ctx);
   }
   function sceneC(ctx, V, t, n) {
-    REG.view = V; REG.scene = 'C'; background(ctx); floor(ctx, V, n); FOC.a = FOC.f = 1;
-    header(ctx, V, t, sm((t - (TR.bc0 + 0.25)) / 0.3));
-    const vg = 1 - sm((t - (T.same2 - 0.38)) / 0.22);
-    if (vg > 0) { ctx.save(); ctx.globalAlpha *= vg;
-      pen(ctx, V, 'HARDEST', HX.f, 266, 14, t, T.hardest - 0.05, 0.32, {color: C.ink}); pen(ctx, V, 'REASONING', HX.f, 248, 14, t, T.hardest + 0.25, 0.4, {color: C.ink, maxW: 110});
-      pen(ctx, V, 'AGENTS ON', HX.a, 266, 14, t, T.agents - 0.05, 0.3, {color: C.ink}); pen(ctx, V, 'A BUDGET', HX.a, 248, 14, t, T.agents + 0.22, 0.32, {color: C.ink});
-      ctx.restore(); }
-    priceTag(ctx, V, 'a', t, T.tag - 0.5, T.tag, DUR + 1, 0.9, 'C'); priceTag(ctx, V, 'f', t, T.tag - 0.5, T.tag, DUR + 1, 2.3, 'C');
-    receipts(ctx, V, t);
+    REG.view = V; REG.scene = 'C'; background(ctx); floor(ctx, V, n); FOC.a = FOC.f = 1; chalkBegin();
+    litGroup(ctx, c => {
+      header(c, V, t, sm((t - (TR.bc0 + 0.25)) / 0.3));
+      const vg = 1 - sm((t - (T.same2 - 0.38)) / 0.22);
+      if (vg > 0) { c.save(); c.globalAlpha *= vg;
+        pen(c, V, 'HARDEST', HX.f, 266, 14, t, T.hardest - 0.05, 0.32, {color: C.ink}); pen(c, V, 'REASONING', HX.f, 248, 14, t, T.hardest + 0.25, 0.4, {color: C.ink, maxW: 110});
+        pen(c, V, 'AGENTS ON', HX.a, 266, 14, t, T.agents - 0.05, 0.3, {color: C.ink}); pen(c, V, 'A BUDGET', HX.a, 248, 14, t, T.agents + 0.22, 0.32, {color: C.ink});
+        c.restore(); }
+      priceTag(c, V, 'a', t, T.tag - 0.5, T.tag, DUR + 1, 0.9, 'C'); priceTag(c, V, 'f', t, T.tag - 0.5, T.tag, DUR + 1, 2.3, 'C');
+      receipts(c, V, t);
+    });
     drawCharacter(ctx, V, t, 'a', 'C', n, p => t > T.vA - 0.05 && t < T.same2 - 0.1 ? [{z: heldZ(p, V), draw: c => piggyHeld(c, V, t, p)}] : []);
     drawCharacter(ctx, V, t, 'f', 'C', n, p => { if (!(t > T.vF - 0.05 && t < T.same2 - 0.1)) return [];
       const g = n2 => K.get(p, K.I[n2]), za = Math.min((g('lElbow')[2] + g('lWrist')[2]) / 2, (g('rElbow')[2] + g('rWrist')[2]) / 2);
       return [{z: za * V.s - 0.5, draw: c => trophyHeld(c, V, t, p)}]; });
     if (t > T.faint + 0.42 && t < T.faint + 0.95) dust(ctx, V, [MARK.f + 90, 0], t, T.faint + 0.42, 70);
+    chalkEnd(ctx);
   }
 
   // ------------------------------------------------------------------ captions (word-synced)
@@ -1250,6 +1370,7 @@
   // ------------------------------------------------------------------ the frame
   function frame(ctx, t) {
     t = clamp(t, 0, DUR - 1e-3);
+    LITS.k = Math.abs(ctx.getTransform().a) || 1; LITS.use = {};
     const n = Math.floor(t * 12);
     // where the heads are when the price tags drop on them (cached)
     if (!HEADTOP.aA) for (const [who, sc, tt] of [['a', 'A', T.price], ['f', 'A', T.price], ['a', 'C', T.tag], ['f', 'C', T.tag]]) { const h = headAt(who, sc, tt); HEADTOP[who + sc] = h.y + 20; }
