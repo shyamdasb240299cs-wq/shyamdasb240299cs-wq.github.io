@@ -1278,66 +1278,118 @@
   // ------------------------------------------------------------------ the Shorts cover (thumbnail), 1080×1920 design space
   /* Modelled on the reference channel's custom covers: a glowing brand-colour gradient, the model names big and
      centred (a serif for Claude, a heavy geometric sans for GPT, like each brand), and a handwritten yellow
-     kicker with a scribbled underline. Ours adds what theirs never has: the two characters acting out the joke. */
+     kicker with a scribbled underline. Ours adds the two characters acting out the joke.
+     Rendered as lit layers so it reads as 3D: extruded glossy type, tube-shaded limbs and sphere-shaded
+     heads (a bevel from a top-left key light), colour bounced from each side, cast and contact shadows on a
+     stage floor, light rays, bokeh and a bloom pass. Resolution-independent: the caller scales ctx. */
   function thumbnail(ctx) {
     const SER = '"Bitstream Charter", "Liberation Serif", serif', SAN = '"Inter Display", "Inter", sans-serif';
-    const seam = y => lerp(790, 300, y / H); // the diagonal between GPT blue (left) and Claude orange (right)
-    // the two brand gradients, softly split
-    let g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#3E7BF2'); g.addColorStop(0.55, '#1C44B8'); g.addColorStop(1, '#0A1A55'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    const oc = document.createElement('canvas'); oc.width = W; oc.height = H; const o = oc.getContext('2d');
-    g = o.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#F28B52'); g.addColorStop(0.5, '#C9542A'); g.addColorStop(1, '#5E1E0E'); o.fillStyle = g;
-    o.beginPath(); o.moveTo(seam(0), 0); o.lineTo(W, 0); o.lineTo(W, H); o.lineTo(seam(H), H); o.closePath(); o.fill();
-    ctx.save(); ctx.filter = 'blur(46px)'; ctx.drawImage(oc, 0, 0); ctx.restore();
-    // soft light leaks, as on the reference covers
-    const glow = (x, y, r, col) => { const q = ctx.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, col); q.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = q; ctx.fillRect(0, 0, W, H); };
-    ctx.save(); ctx.globalCompositeOperation = 'screen';
-    glow(540, 90, 620, 'rgba(255,255,255,0.42)'); glow(170, 330, 520, 'rgba(120,180,255,0.45)'); glow(930, 300, 520, 'rgba(255,175,120,0.45)');
-    glow(250, 1050, 460, 'rgba(110,193,255,0.22)'); glow(840, 1080, 460, 'rgba(255,140,90,0.22)');
-    ctx.restore();
+    const k = Math.abs(ctx.getTransform().a) || 1, DW = Math.round(W * k), DH = Math.round(H * k), bl = px => `blur(${(px * k).toFixed(2)}px)`;
+    const layer = () => { const c = document.createElement('canvas'); c.width = DW; c.height = DH; const x = c.getContext('2d'); x.setTransform(k, 0, 0, k, 0, 0); return {c, x}; };
+    const put = (L, op = 'source-over', a = 1, filter = 'none', dx = 0, dy = 0) => { ctx.save(); ctx.globalCompositeOperation = op; ctx.globalAlpha = a; ctx.filter = filter; ctx.drawImage(L.c, dx, dy, W, H); ctx.restore(); };
+    const tint = (L, col) => { const S = layer(); S.x.setTransform(1, 0, 0, 1, 0, 0); S.x.drawImage(L.c, 0, 0); S.x.globalCompositeOperation = 'source-in'; S.x.fillStyle = col; S.x.fillRect(0, 0, DW, DH); return S; };
+    // edge light: the band of a layer's shapes that faces direction (-ux, -uy), coloured, laid over the shapes themselves
+    const edge = (L, ux, uy, d, col, a, soft = 0.6) => { const E = tint(L, col); E.x.globalCompositeOperation = 'destination-out'; E.x.drawImage(L.c, ux * d * k, uy * d * k);
+      L.x.save(); L.x.setTransform(1, 0, 0, 1, 0, 0); L.x.globalCompositeOperation = 'source-atop'; L.x.globalAlpha = a; L.x.filter = `blur(${(soft * d * k).toFixed(2)}px)`; L.x.drawImage(E.c, 0, 0); L.x.restore(); };
+    const bevel = (L, d, hi = 0.55, sh = 0.45) => { edge(L, 1, 1, d, '#FFFFFF', hi); edge(L, -1, -1, d, '#000010', sh); };
+    const shadeOver = (L, x0, y0, x1, y1, stops) => { L.x.save(); L.x.globalCompositeOperation = 'source-atop'; const g = L.x.createLinearGradient(x0, y0, x1, y1); stops.forEach(([o, c]) => g.addColorStop(o, c)); L.x.fillStyle = g; L.x.fillRect(0, 0, W, H); L.x.restore(); };
+    const cast = (L, dx, dy, blur, a, col = '#03040C') => put(tint(L, col), 'source-over', a, bl(blur), dx, dy);
+    const glowOf = (L, col, blur, a) => put(tint(L, col), 'screen', a, bl(blur));
+    const mix = (a, b, u) => { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), A = p(a), B = p(b); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * u)).join(',')})`; };
+    /* 3D type: an extruded side (light to dark with depth), an outlined face with a vertical gradient, a glossy top band. */
+    function text3D(str, x, y, o) {
+      const Ls = layer(), Lf = layer(), setup = X => { X.translate(x, y); X.rotate(o.rot || 0); X.font = o.font; let sc = 1; if (o.maxW) { const w = X.measureText(str).width; if (w > o.maxW) sc = o.maxW / w; } X.scale(sc, sc); X.textAlign = 'center'; X.textBaseline = 'alphabetic'; X.lineJoin = 'round'; };
+      Ls.x.save(); setup(Ls.x); for (let i = o.depth; i >= 1; i--) { const c = mix(o.side[0], o.side[1], i / o.depth); Ls.x.fillStyle = c; Ls.x.fillText(str, i * 0.55, i); if (o.outline) { Ls.x.lineWidth = o.ow; Ls.x.strokeStyle = o.outline; Ls.x.strokeText(str, i * 0.55, i); } }
+      if (o.outline) { Ls.x.lineWidth = o.ow; Ls.x.strokeStyle = o.outline; Ls.x.strokeText(str, 0, 0); } Ls.x.restore();
+      const cap = o.cap; Lf.x.save(); setup(Lf.x); const g = Lf.x.createLinearGradient(0, -cap, 0, 0); g.addColorStop(0, o.face[0]); g.addColorStop(1, o.face[1]); Lf.x.fillStyle = g; Lf.x.fillText(str, 0, 0);
+      Lf.x.globalCompositeOperation = 'source-atop'; const gl = Lf.x.createLinearGradient(0, -cap * 1.05, 0, -cap * 0.35); gl.addColorStop(0, `rgba(255,255,255,${o.gloss == null ? 0.6 : o.gloss})`); gl.addColorStop(1, 'rgba(255,255,255,0)');
+      Lf.x.fillStyle = gl; Lf.x.fillRect(-3000, -cap * 1.4, 6000, cap * 1.05); const gs = Lf.x.createLinearGradient(0, -cap * 0.3, 0, cap * 0.05); gs.addColorStop(0, 'rgba(0,0,20,0)'); gs.addColorStop(1, 'rgba(0,0,20,0.22)'); Lf.x.fillStyle = gs; Lf.x.fillRect(-3000, -cap * 0.3, 6000, cap * 0.6); Lf.x.restore();
+      bevel(Lf, Math.max(1.2, cap * 0.02), 0.55, 0.14);
+      if (o.glow) glowOf(Lf, o.glow, cap * 0.35, o.glowA || 0.5);
+      cast(Ls, cap * 0.06, cap * 0.12, cap * 0.1, 0.5);
+      put(Ls); put(Lf);
+    }
+
+    // ---- the stage: two brand gradients split on a diagonal, light leaks, rays, bokeh, a floor with spotlight pools
+    const seam = y => lerp(790, 300, y / H), FLOOR = 1450, s = 3.3;
+    let g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#4C86FF'); g.addColorStop(0.5, '#1E46C4'); g.addColorStop(1, '#081650'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    { const O = layer(); g = O.x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#FF9A5C'); g.addColorStop(0.5, '#D0562A'); g.addColorStop(1, '#5A1A0C'); O.x.fillStyle = g;
+      O.x.beginPath(); O.x.moveTo(seam(0), 0); O.x.lineTo(W, 0); O.x.lineTo(W, H); O.x.lineTo(seam(H), H); O.x.closePath(); O.x.fill(); put(O, 'source-over', 1, bl(46)); }
+    const glow = (x, y, r, col, op = 'screen') => { ctx.save(); ctx.globalCompositeOperation = op; const q = ctx.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, col); q.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = q; ctx.fillRect(0, 0, W, H); ctx.restore(); };
+    glow(540, 60, 700, 'rgba(255,255,255,0.45)'); glow(150, 320, 560, 'rgba(120,180,255,0.5)'); glow(950, 280, 560, 'rgba(255,180,120,0.5)');
+    { const R = layer(); R.x.fillStyle = '#FFFFFF'; [[-0.42, 70, 0.07], [-0.2, 110, 0.09], [0.02, 60, 0.06], [0.22, 120, 0.08], [0.44, 80, 0.06]].forEach(([a, w, al]) => {
+        R.x.save(); R.x.translate(540, -160); R.x.rotate(a); R.x.globalAlpha = al; R.x.beginPath(); R.x.moveTo(-w * 0.3, 0); R.x.lineTo(w * 0.3, 0); R.x.lineTo(w * 1.6, 2100); R.x.lineTo(-w * 1.6, 2100); R.x.closePath(); R.x.fill(); R.x.restore(); });
+      put(R, 'screen', 1, bl(22)); }
+    { const B = layer(); for (let i = 0; i < 34; i++) { const x = rnd(i, 61) * W, y = 80 + rnd(i, 62) * 1250, r = 6 + rnd(i, 63) * 30, warm = x > seam(y);
+        B.x.globalAlpha = 0.05 + rnd(i, 64) * 0.13; B.x.fillStyle = warm ? '#FFD2B0' : '#BFD8FF'; B.x.beginPath(); B.x.arc(x, y, r, 0, 7); B.x.fill(); } put(B, 'screen', 1, bl(3)); }
+    // the floor: a darker stage below the horizon, lit by a pool under each character
+    g = ctx.createLinearGradient(0, FLOOR - 40, 0, H); g.addColorStop(0, 'rgba(4,6,18,0)'); g.addColorStop(0.12, 'rgba(4,6,18,0.32)'); g.addColorStop(1, 'rgba(4,6,18,0.62)'); ctx.fillStyle = g; ctx.fillRect(0, FLOOR - 40, W, H);
+    for (const [cx, col] of [[270, 'rgba(150,200,255,0.42)'], [810, 'rgba(255,190,140,0.42)']]) { ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.translate(cx, FLOOR + 10); ctx.scale(1, 0.16); const q = ctx.createRadialGradient(0, 0, 0, 0, 0, 330); q.addColorStop(0, col); q.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = q; ctx.beginPath(); ctx.arc(0, 0, 330, 0, 7); ctx.fill(); ctx.restore(); }
     // a light streak along the seam
-    ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.filter = 'blur(18px)'; ctx.strokeStyle = 'rgba(255,240,220,0.35)'; ctx.lineWidth = 26; ctx.beginPath(); ctx.moveTo(seam(0), 0); ctx.lineTo(seam(H), H); ctx.stroke(); ctx.restore();
-    // grain and a darker foot (where YouTube writes the views)
-    if (textureCv) { ctx.save(); ctx.globalAlpha = 0.7; ctx.drawImage(textureCv, 0, 0, W, H); ctx.restore(); }
-    g = ctx.createLinearGradient(0, 1250, 0, H); g.addColorStop(0, 'rgba(5,8,20,0)'); g.addColorStop(1, 'rgba(5,8,20,0.55)'); ctx.fillStyle = g; ctx.fillRect(0, 1250, W, H - 1250);
-    const shade = (on) => { if (on) { ctx.shadowColor = 'rgba(10,8,20,0.45)'; ctx.shadowBlur = 28; ctx.shadowOffsetY = 8; } else { ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; } };
-    const title = (text, x, y, font, col, maxW) => { ctx.save(); ctx.font = font; let w = ctx.measureText(text).width, k = maxW && w > maxW ? maxW / w : 1;
-      ctx.translate(x, y); ctx.scale(k, k); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; shade(true); ctx.fillStyle = col; ctx.fillText(text, 0, 0); ctx.restore(); };
-    // our logo slot (theirs holds the company logo): the two team pencils crossed like swords, as in the intro
-    ctx.save(); shade(true); brandPencil(ctx, 640, 66, Math.PI - 0.6, 230, 3.1, BRAND.gpt); brandPencil(ctx, 440, 66, 0.6, 230, 3.1, BRAND.claude); ctx.restore();
-    star(ctx, 540, 135, 17, C.yellow);
-    // the names: Claude Fable 5.2 vs GPT-6.2 Astra
-    title('Claude Fable 5.2', 540, 345, `700 136px ${SER}`, '#FFF3E8', 1000);
-    ctx.save(); ctx.translate(540, 452); ctx.rotate(-0.06); ctx.font = `800 96px ${FH}`; ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.lineWidth = 12; ctx.strokeStyle = 'rgba(12,10,20,0.85)'; ctx.strokeText('vs', 0, 0); ctx.fillStyle = C.yellow; ctx.fillText('vs', 0, 0); ctx.restore();
-    title('GPT-6.2 Astra', 540, 600, `900 140px ${SAN}`, '#FFFFFF', 1000);
-    // the characters: Astra cheering with a wink, Fable buried to the neck in his bill
-    const FLOOR = 1450, s = 3.3;
-    for (const [cx, r] of [[270, 230], [810, 290]]) { ctx.save(); ctx.fillStyle = 'rgba(5,8,20,0.35)'; ctx.filter = 'blur(10px)'; ctx.beginPath(); ctx.ellipse(cx, FLOOR + 6, r, 22, 0, 0, 7); ctx.fill(); ctx.restore(); }
+    { const Sk = layer(); Sk.x.strokeStyle = 'rgba(255,240,220,0.4)'; Sk.x.lineWidth = 24; Sk.x.beginPath(); Sk.x.moveTo(seam(0), 0); Sk.x.lineTo(seam(H), H); Sk.x.stroke(); put(Sk, 'screen', 1, bl(20)); }
+
+    // ---- the logo slot: our crossed team pencils, lit, with a glow
+    { const E = layer(); brandPencil(E.x, 640, 66, Math.PI - 0.6, 230, 3.1, BRAND.gpt); brandPencil(E.x, 440, 66, 0.6, 230, 3.1, BRAND.claude); star(E.x, 540, 135, 17, C.yellow);
+      bevel(E, 2.6, 0.6, 0.4); shadeOver(E, 440, 40, 640, 220, [[0, 'rgba(255,255,255,0.18)'], [0.55, 'rgba(255,255,255,0)'], [1, 'rgba(0,0,20,0.25)']]);
+      glowOf(E, '#FFFFFF', 22, 0.35); cast(E, 6, 12, 10, 0.55); put(E); }
+
+    // ---- the names
+    text3D('Claude Fable 5.2', 540, 345, {font: `700 136px ${SER}`, cap: 98, maxW: 1000, face: ['#FFFFFF', '#FFEBDD'], side: ['#E58F62', '#8A3416'], depth: 9, glow: '#FFE6D4', glowA: 0.4, gloss: 0.35});
+    text3D('vs', 540, 452, {font: `800 96px ${FH}`, cap: 60, rot: -0.06, face: ['#FFF7B8', '#FFC21A'], side: ['#C27800', '#5E3300'], depth: 7, outline: '#140E08', ow: 9, glow: '#FFD84D', glowA: 0.45});
+    text3D('GPT-6.2 Astra', 540, 600, {font: `900 140px ${SAN}`, cap: 102, maxW: 1000, face: ['#FFFFFF', '#E6EEFF'], side: ['#5F86F0', '#17317E'], depth: 10, glow: '#E8F0FF', glowA: 0.35, gloss: 0.35});
+
+    // ---- the characters, lit: Astra cheering with a wink (blue side), Fable buried in his bill (orange side)
     const pa = K.sample('cheer', 0.9); lockFacing(pa, 8, 1); straightenHead(pa, 0.8); K.lookAt(pa, [pa.p[0] + 20, 155, 520], 0.9); steadyLook(pa); pitchHead(pa, 0.5);
     const Va = {x: 270 - pa.p[0] * s, y: FLOOR, s, yaw: 0};
-    K.draw(ctx, pa, Va, Object.assign({}, ASTRA, {face: 'wink', shadow: false}), 3, null);
     const tf = T.d26 + 0.45, pf = pose('f', 'B', tf, K.newPose()), Vf = {x: 810 - pf.p[0] * s, y: FLOOR, s, yaw: 0};
-    K.draw(ctx, pf, Vf, Object.assign({}, FABLE, {face: 'cry', time: tf, shadow: false}), 5, null);
-    const hc = headCircle(pf), top = FLOOR - (hc.c[1] - 19) * s, half = 235, pts = [];
-    for (let k = 0; k <= 28; k++) { const u = k / 28, x = 810 - half + 2 * half * u, hh = (FLOOR - top) * Math.pow(Math.sin(Math.PI * clamp(u * 1.06 - 0.03)), 0.55) + Math.sin(k * 2.7) * 3; pts.push([x, FLOOR - Math.max(0, hh)]); }
-    ctx.save(); ctx.lineJoin = 'round'; ctx.fillStyle = C.paper; ctx.strokeStyle = C.bg; ctx.lineWidth = 8;
-    ctx.beginPath(); ctx.moveTo(810 - half, FLOOR); pts.forEach(q => ctx.lineTo(q[0], q[1])); ctx.lineTo(810 + half, FLOOR); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.save(); ctx.clip(); ctx.strokeStyle = C.paperLine; ctx.lineWidth = 3.5;
-    for (let k = 0; k < 24; k++) { const x = 810 - half + 34 + rnd(k, 1) * (2 * half - 68), y = FLOOR - 16 - rnd(k, 2) * (FLOOR - top) * 0.85; ctx.beginPath(); ctx.moveTo(x - 20, y); ctx.quadraticCurveTo(x, y - 10, x + 20, y); ctx.stroke(); }
-    ctx.restore(); ctx.restore();
-    [[-215, -30, -0.6], [215, -60, 0.5], [-150, -330, -0.3], [175, -360, 0.35], [265, -215, 0.9]].forEach(([dx, dy, a]) => { const x = 810 + dx, y = top + 100 + dy;
-      ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.fillStyle = C.paper; ctx.strokeStyle = C.bg; ctx.lineWidth = 4.5; ctx.fillRect(-30, -21, 60, 42); ctx.strokeRect(-30, -21, 60, 42);
-      ctx.strokeStyle = C.paperLine; ctx.lineWidth = 3; ctx.beginPath(); for (let k = 0; k < 3; k++) { ctx.moveTo(-20, -10 + k * 10); ctx.lineTo(20, -10 + k * 10); } ctx.stroke(); ctx.restore(); });
-    // the receipts as stickers: $4 held up between Astra's hands, $26 stamped on Fable's pile
-    const ha = headCircle(pa), mx = Va.x + ha.c[0] * s, my = FLOOR - (ha.c[1] + ha.r + 12) * s; // above her head, between her raised hands
-    const sticker = (t, x, y, size, col, rot) => { ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.font = `900 ${size}px ${SAN}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-      shade(true); ctx.lineWidth = size * 0.16; ctx.strokeStyle = '#0B0C0F'; ctx.strokeText(t, 0, 0); shade(false); ctx.fillStyle = col; ctx.fillText(t, 0, 0); ctx.restore(); };
-    sticker('$4', mx, my - 62, 150, C.mint, -0.06);
-    sticker('$26', 810, FLOOR - 150, 170, C.red, -0.08);
-    // the kicker, handwritten, with a scribbled underline
-    ctx.save(); ctx.translate(540, 1585); ctx.rotate(-0.025); ctx.font = `700 84px ${FH}`; ctx.textAlign = 'center'; ctx.lineJoin = 'round'; const kw = ctx.measureText('same price, 6× the bill').width;
-    shade(true); ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(12,10,20,0.75)'; ctx.strokeText('same price, 6× the bill', 0, 0); shade(false); ctx.fillStyle = C.yellow; ctx.fillText('same price, 6× the bill', 0, 0);
-    ctx.strokeStyle = C.yellow; ctx.lineCap = 'round'; ctx.lineWidth = 7; ctx.beginPath(); for (let k = 0; k <= 24; k++) { const x = -kw / 2 + 10 + (kw - 20) * k / 24, y = 34 + Math.sin(k * 0.8) * 3 + k * 0.4; k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke();
-    ctx.restore();
+    const sphere = (L, h, warm) => { // a matte sphere: soft key light top-left, falloff and a bounce from the side's colour, one small glint
+      const X = L.x, r = h.r - 3.5; X.save(); X.beginPath(); X.arc(h.x, h.y, r, 0, 7); X.clip();
+      let q = X.createRadialGradient(h.x - r * 0.38, h.y - r * 0.42, r * 0.05, h.x - r * 0.1, h.y - r * 0.1, r * 1.25); q.addColorStop(0, 'rgba(255,255,255,0.2)'); q.addColorStop(0.45, 'rgba(255,255,255,0.04)'); q.addColorStop(1, 'rgba(0,0,10,0.3)'); X.fillStyle = q; X.fillRect(h.x - r, h.y - r, 2 * r, 2 * r);
+      q = X.createRadialGradient(h.x + r * 0.7, h.y + r * 0.6, 0, h.x + r * 0.7, h.y + r * 0.6, r * 0.9); q.addColorStop(0, warm ? 'rgba(255,140,80,0.22)' : 'rgba(110,170,255,0.22)'); q.addColorStop(1, 'rgba(0,0,0,0)'); X.fillStyle = q; X.fillRect(h.x - r, h.y - r, 2 * r, 2 * r);
+      X.restore(); X.save(); X.globalAlpha = 0.55; X.filter = bl(1.2); X.fillStyle = '#FFFFFF'; X.beginPath(); X.ellipse(h.x - r * 0.52, h.y + r * 0.02, r * 0.1, r * 0.055, -0.9, 0, 7); X.fill(); X.restore(); };
+    const LA = layer(), oa = K.draw(LA.x, pa, Va, Object.assign({}, ASTRA, {face: 'wink', shadow: false, gap: 0, width: 4.3}), 3, null);
+    const LF = layer(), of = K.draw(LF.x, pf, Vf, Object.assign({}, FABLE, {face: 'cry', shadow: false, gap: 0, width: 4.3}), 5, null);
+    for (const [L, o, warm, cx] of [[LA, oa, false, 270], [LF, of, true, 810]]) {
+      edge(L, -1, -1, 3.2, '#3A2A40', 0.26, 0.5);                                               // a soft shade on the lower-right of every tube
+      edge(L, 1, 1, 2.0, '#FFFFFF', 0.85, 0.35);                                                // and a crisp highlight along the upper-left
+      edge(L, warm ? -1 : 1, 0, 2.6, warm ? '#FFC49A' : '#A8CCFF', 0.6, 0.5);                   // colour bounced in from the outer side
+      shadeOver(L, cx - 260, 700, cx + 260, FLOOR, [[0, 'rgba(255,250,240,0.08)'], [0.5, 'rgba(255,255,255,0)'], [1, 'rgba(0,0,20,0.1)']]);
+      sphere(L, o.head, warm);
+    }
+    // contact shadows on the floor, then the cast shadow of each body on the backdrop
+    for (const [cx, w] of [[270, 210], [810, 300]]) { ctx.save(); ctx.filter = bl(12); ctx.fillStyle = 'rgba(2,3,12,0.55)'; ctx.beginPath(); ctx.ellipse(cx + 18, FLOOR + 8, w, 20, 0, 0, 7); ctx.fill(); ctx.restore(); }
+    cast(LA, 16, 10, 10, 0.4);
+    put(LA);
+    // Fable's bill: a lit paper mound with a soft shadow
+    const hc = headCircle(pf), top = FLOOR - (hc.c[1] - 19) * s, half = 235, PL = layer(), X = PL.x, pts = [];
+    for (let i = 0; i <= 28; i++) { const u = i / 28, x = 810 - half + 2 * half * u, hh = (FLOOR - top) * Math.pow(Math.sin(Math.PI * clamp(u * 1.06 - 0.03)), 0.55) + Math.sin(i * 2.7) * 3; pts.push([x, FLOOR - Math.max(0, hh)]); }
+    X.lineJoin = 'round'; X.fillStyle = C.paper; X.strokeStyle = '#1C1A22'; X.lineWidth = 6;
+    X.beginPath(); X.moveTo(810 - half, FLOOR); pts.forEach(q => X.lineTo(q[0], q[1])); X.lineTo(810 + half, FLOOR); X.closePath(); X.fill(); X.stroke();
+    X.save(); X.clip(); X.strokeStyle = C.paperLine; X.lineWidth = 3.5;
+    for (let i = 0; i < 24; i++) { const x = 810 - half + 34 + rnd(i, 1) * (2 * half - 68), y = FLOOR - 16 - rnd(i, 2) * (FLOOR - top) * 0.85; X.beginPath(); X.moveTo(x - 20, y); X.quadraticCurveTo(x, y - 10, x + 20, y); X.stroke(); } X.restore();
+    const PS = layer(); [[-215, -30, -0.6], [215, -60, 0.5], [-150, -330, -0.3], [175, -360, 0.35], [265, -215, 0.9]].forEach(([dx, dy, a]) => { const x = 810 + dx, y = top + 100 + dy, Y = PS.x;
+      Y.save(); Y.translate(x, y); Y.rotate(a); Y.fillStyle = C.paper; Y.strokeStyle = '#1C1A22'; Y.lineWidth = 4; Y.fillRect(-30, -21, 60, 42); Y.strokeRect(-30, -21, 60, 42);
+      Y.strokeStyle = C.paperLine; Y.lineWidth = 3; Y.beginPath(); for (let i = 0; i < 3; i++) { Y.moveTo(-20, -10 + i * 10); Y.lineTo(20, -10 + i * 10); } Y.stroke(); Y.restore(); });
+    for (const L of [PL, PS]) { bevel(L, 2.6, 0.7, 0.45); shadeOver(L, 600, top, 1020, FLOOR, [[0, 'rgba(255,255,255,0.25)'], [0.45, 'rgba(255,255,255,0)'], [1, 'rgba(60,20,10,0.35)']]); edge(L, -1, 0, 4, '#FFB27A', 0.6); }
+    cast(LF, 14, 10, 10, 0.4); put(LF);
+    cast(PL, 18, 6, 12, 0.5); put(PL); cast(PS, 12, 16, 8, 0.45); put(PS);
+
+    // ---- the receipts as 3D stickers: $4 held up over Astra, $26 stamped on Fable's pile
+    const ha = headCircle(pa), mx = Va.x + ha.c[0] * s, my = FLOOR - (ha.c[1] + ha.r + 12) * s;
+    text3D('$4', mx, my - 10, {font: `900 150px ${SAN}`, cap: 110, rot: -0.06, face: ['#DDFFF2', '#1ED99B'], side: ['#139466', '#053A25'], depth: 14, outline: '#06140E', ow: 14, glow: '#4FE3B0', glowA: 0.5});
+    text3D('$26', 810, FLOOR - 92, {font: `900 170px ${SAN}`, cap: 124, rot: -0.08, face: ['#FFC4C4', '#FF3E46'], side: ['#B8262C', '#4A0A0D'], depth: 16, outline: '#180405', ow: 15, glow: '#FF5A5F', glowA: 0.45});
+
+    // ---- the kicker, handwritten, with a scribbled underline
+    { const kx = 540, ky = 1585, kf = `700 84px ${FH}`; ctx.save(); ctx.font = kf; const kw = ctx.measureText('same price, 6× the bill').width; ctx.restore();
+      text3D('same price, 6× the bill', kx, ky, {font: kf, cap: 58, rot: -0.025, face: ['#FFF6B0', '#FFC72C'], side: ['#B97400', '#4E2A00'], depth: 6, outline: '#120C06', ow: 8, glow: '#FFD84D', glowA: 0.35, gloss: 0.5});
+      const U = layer(); U.x.translate(kx, ky); U.x.rotate(-0.025); U.x.strokeStyle = '#FFD23F'; U.x.lineCap = 'round'; U.x.lineWidth = 8; U.x.beginPath();
+      for (let i = 0; i <= 24; i++) { const x = -kw / 2 + 10 + (kw - 20) * i / 24, y = 36 + Math.sin(i * 0.8) * 3 + i * 0.4; i ? U.x.lineTo(x, y) : U.x.moveTo(x, y); } U.x.stroke();
+      bevel(U, 1.6, 0.6, 0.35); glowOf(U, '#FFD84D', 14, 0.4); cast(U, 3, 6, 4, 0.45); put(U); }
+
+    // ---- finish: a bloom on the bright parts, a vignette, fine grain
+    { const Bm = layer(); Bm.x.setTransform(1, 0, 0, 1, 0, 0); Bm.x.drawImage(ctx.canvas, 0, 0, DW, DH); put(Bm, 'screen', 0.12, bl(22)); }
+    { const q = ctx.createRadialGradient(W / 2, H * 0.42, H * 0.3, W / 2, H * 0.5, H * 0.78); q.addColorStop(0, 'rgba(0,0,0,0)'); q.addColorStop(1, 'rgba(2,3,10,0.5)'); ctx.fillStyle = q; ctx.fillRect(0, 0, W, H); }
+    if (textureCv) { ctx.save(); ctx.globalAlpha = 0.45; ctx.globalCompositeOperation = 'overlay'; ctx.drawImage(textureCv, 0, 0, W, H); ctx.restore(); }
   }
 
   G.FableVsAstra = {init, frame, thumbnail, get duration() { return DUR; }, events, W, H,
