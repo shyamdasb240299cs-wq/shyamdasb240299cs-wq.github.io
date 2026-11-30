@@ -2,6 +2,7 @@
 // Render a stickman story (stories/<name>/story.js) to MP4: 1080×1920, 30 fps, H.264 + AAC.
 //   node bin/render_story.cjs <story_dir> <out.mp4> [--global PencilLove] [--file story.js] [--data words.json] [--vo vo.mp3]
 //        [--workers 3] [--music bed.mp3 --music-db -20] [--from 0 --to 10] [--preview] [--scale 1.3333 --fps 60 --crf 14]
+//        [--scripts engine/vendor/three-r149.min.js]  (extra libraries, loaded before the engine; --file takes a comma list)
 // --scale renders the 1080×1920 design at a higher resolution (1.3333 = 1440×2560); --fps 60 for smoother motion.
 // The story registers window.<global> = {init(lib, penFont, data), frame(ctx, t), duration, events}.
 // Sound: the story's events are synthesised by bin/sfx.py and ducked under the voiceover (--vo);
@@ -9,6 +10,9 @@
 const fs = require('fs'), path = require('path'), {spawn, spawnSync} = require('child_process');
 const {chromium} = require('playwright');
 const SKILL = path.resolve(__dirname, '..');
+// <script> tags for: extra libraries (--scripts, paths from the skill folder), the engine, then the story's files (--file a.js,b.js)
+const scriptTags = dir => [...(arg('--scripts') ? arg('--scripts').split(',').map(f => path.join(SKILL, f)) : []), path.join(SKILL, 'engine/stickman.js'),
+  ...arg('--file', 'story.js').split(',').map(f => path.join(dir, f))].map(f => `<script>${fs.readFileSync(f, 'utf8').replace(/<\/script/gi, '<\\/script')}</script>`).join('\n');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const flag = k => process.argv.includes(k);
 const ffmpeg = (args, feed) => new Promise((res, rej) => { const p = spawn('ffmpeg', ['-v', 'error', '-y', ...args], {stdio: [feed ? 'pipe' : 'ignore', 'inherit', 'inherit']}); p.on('exit', c => c ? rej(new Error('ffmpeg ' + c)) : res()); if (feed) feed(p.stdin); });
@@ -22,7 +26,7 @@ const ffmpeg = (args, feed) => new Promise((res, rej) => { const p = spawn('ffmp
   const data = arg('--data') ? fs.readFileSync(path.resolve(arg('--data')), 'utf8') : 'null';
   const fontDir = path.join(SKILL, 'engine/fonts'), fontCss = fs.readFileSync(path.join(fontDir, 'fonts.css'), 'utf8').replace(/url\('([^']+)'\)/g, (m, f) => `url('file://${path.join(fontDir, f)}')`);
   const host = `<!doctype html><html><head><style>${fontCss}</style></head><body style="margin:0;background:#17191E"><canvas id=c width=${CW} height=${CH}></canvas>
-<script>${fs.readFileSync(path.join(SKILL, 'engine/stickman.js'), 'utf8')}</script><script>${fs.readFileSync(path.join(dir, arg('--file', 'story.js')), 'utf8')}</script>
+${scriptTags(dir)}
 <script>const S = window['${G}']; const cv = document.getElementById('c'), x = cv.getContext('2d');
 const fontsReady = document.fonts ? Promise.all(['800 60px "Shantell Hand"', '700 60px "Shantell Hand"', '800 60px "Bricolage Slam"', '700 60px "Caveat"', '600 40px "JetBrains Mono"'].map(f => document.fonts.load(f))).then(() => document.fonts.ready) : Promise.resolve();
 window.ready = fontsReady.then(() => { const info = S.init(${lib}, ${pen}, ${data}); window.info = {duration: info.duration, events: info.events}; return window.info; });

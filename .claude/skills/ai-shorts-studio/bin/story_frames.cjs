@@ -2,10 +2,14 @@
 // Render chosen moments of a stickman story or Short into one contact sheet, for checking motion.
 //   node bin/story_frames.cjs <dir> <out.jpg> --times 1.2,3.4,5 [--global FableVsAstra] [--file short.js]
 //        [--data words.json] [--cols 5] [--scale 0.3] [--crop x,y,w,h]   (crop in full-frame px)
+//        [--scripts engine/vendor/three-r149.min.js]  (extra libraries; --file takes a comma list)
 // Prints any page errors. With --crop the sheet shows that region of each frame at --scale.
 const fs = require('fs'), path = require('path');
 const {chromium} = require('playwright');
 const SKILL = path.resolve(__dirname, '..');
+// <script> tags for: extra libraries (--scripts, paths from the skill folder), the engine, then the story's files (--file a.js,b.js)
+const scriptTags = dir => [...(arg('--scripts') ? arg('--scripts').split(',').map(f => path.join(SKILL, f)) : []), path.join(SKILL, 'engine/stickman.js'),
+  ...arg('--file', 'story.js').split(',').map(f => path.join(dir, f))].map(f => `<script>${fs.readFileSync(f, 'utf8').replace(/<\/script/gi, '<\\/script')}</script>`).join('\n');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 (async () => {
   const dir = path.resolve(process.argv[2]), out = path.resolve(process.argv[3]);
@@ -16,7 +20,7 @@ const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? proces
   const fontDir = path.join(SKILL, 'engine/fonts'), fontCss = fs.readFileSync(path.join(fontDir, 'fonts.css'), 'utf8').replace(/url\('([^']+)'\)/g, (m, f) => `url('file://${path.join(fontDir, f)}')`);
   const cw = Math.round(crop[2] * scale), ch = Math.round(crop[3] * scale), rows = Math.ceil(times.length / cols);
   const host = `<!doctype html><html><head><style>${fontCss}</style></head><body style="margin:0;background:#000"><canvas id=c width=1080 height=1920 style="display:none"></canvas><canvas id=s width=${cw * cols} height=${(ch + 22) * rows}></canvas>
-<script>${fs.readFileSync(path.join(SKILL, 'engine/stickman.js'), 'utf8')}</script><script>${fs.readFileSync(path.join(dir, arg('--file', 'story.js')), 'utf8')}</script>
+${scriptTags(dir)}
 <script>const S = window['${G}'];
 window.ready = (document.fonts ? Promise.all(['800 60px "Shantell Hand"', '700 60px "Shantell Hand"', '800 60px "Bricolage Slam"', '600 40px "JetBrains Mono"'].map(f => document.fonts.load(f))).then(() => document.fonts.ready) : Promise.resolve())
   .then(() => { S.init(${lib}, ${pen}, ${data}); });

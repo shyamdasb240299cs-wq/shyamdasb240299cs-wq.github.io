@@ -611,6 +611,8 @@
       const por = it.portion == null ? 1 : it.portion; if (por <= 0) continue;
       ink = it.far ? (st.farInk || mixHex(st.ink, st.bg, 1 - st.far)) : st.ink;
       ctx.save();
+      // style.clipLegs (screen y): legs and feet end there (erased below), the rest of the figure is untouched
+      if (st.clipLegs != null && /Leg|Foot/.test(it.id || '')) { ctx.beginPath(); ctx.rect(-1e5, -1e5, 2e5, 1e5 + st.clipLegs); ctx.clip(); }
       if (it.line) {
         const pts = cut(it.pts, por);
         if (pts.length > 1) {
