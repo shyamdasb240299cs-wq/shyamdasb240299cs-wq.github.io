@@ -7,27 +7,39 @@ oil and falls off the board, and the board is clean again. Tom & Jerry pacing, n
 effects only.
 
 ## Look and rules
+Updated Nov 30, 2026, after the user's design notes; the beat table below still needs re-timing to match.
+
 - **One 3D scene (three.js r149, WebGL):** wall, floor, blackboard with a wooden frame, chalk tray,
-  chalk box, the chalk stick and the duster. Real lights and soft shadows. The duster is a varnished
-  wooden block with a felt pad, glossy cartoon eyes, eyelids and brows, a painted mouth, rubber-hose
-  arms with white gloves, and stubby legs with red shoes.
+  chalk box, the chalk stick and the duster. Real lights and soft shadows.
+- **The duster** (`duster3d.js`, model sheet in `dustersheet.js`, movement test in `dustermove.js`):
+  - **Body:** an upright blackboard brush-eraser, 15.5 × 6.6 cm. A varnished wooden back with a gentle
+    waist, a black brush plate, and a dense pad of short, even bristles with rounded, chalk-dusty tips
+    (the user asked for dense, not spiky).
+  - **Face:** on the wooden back. Glossy eyes (iris cap, pupil, catch-lights), eyelids with lash lines,
+    arched brows, a painted mouth decal, and 3D lips for the kiss.
+  - **Limbs:** chalk-white stick arms and legs like the stickman's.
+- **The duster's arc:** it lies brush-down in the tray (an ordinary duster). When the chalk knocks it,
+  it tips up onto its end, its chalk limbs draw themselves on, and it stands. It then hops onto the
+  chalk ground line and walks on it with its brush against the board, wiping by pressing and wiggling.
+- **The chalk ground line:** drawn by the chalk first, before the stickman. Both characters walk on
+  it, and the oil is spilled on it.
+- **The lady duster:** a 2D chalk drawing of the same upright duster with female features (lashes,
+  heart lips, a bow, little heels).
 - **Chalk drawings are 2D**, painted every frame into the board's texture. Shadows of the 3D props fall
-  on them. Chalk grain, a soft dust bloom, and smudged haze where the duster wipes.
+  on them. Chalk grain, a soft dust bloom, and wiped chalk smeared to a grey haze.
 - **2D↔3D rules:**
-  - Only the felt erases chalk.
+  - Only the brush erases chalk, where it presses on the board.
   - Every chalk line is drawn by the chalk stick, its tip on the line's growing end.
-  - A drawing that leaves the board becomes 3D chalk: the stickman's arm reaching into the tray, the
-    oil dripping off the bottom edge onto the tray, and the stickman when he falls off the board.
-- **Units:** cm. The board is the plane z = 0, and its bottom edge (the stickman's floor) is y = 0.
-  The tray trough is at y ≈ -2, the room floor at y = -85, the camera at +z.
+  - A drawing that leaves the board becomes 3D chalk: the stickman's arm reaching into the tray, and
+    the stickman when he falls off the board.
+- **Units:** cm. The board is the plane z = 0. Its bottom edge is y = 0, and the ground line is
+  y = 12. The tray trough is at y ≈ -2, the room floor at y = -85, the camera at +z.
 - **Sizes:**
-  - stickman 62 cm tall (line 1.15 cm)
-  - duster 24 × 11.6 × 7.7 cm
+  - stickman about 46 cm tall
+  - duster 15.5 cm body plus about 6.5 cm stick legs
   - chalk stick 9 × 1.4 cm
   - chalk box 9 × 6 × 5.5 cm
-- **Layout:**
-  - chalk box x = -27, sleeping duster x = -14, chalk x = +2, stickman drawn at x = +10
-  - keep the action out of the Shorts UI (right 13 %, bottom 18 %)
+- Keep the action out of the Shorts UI (right 13 %, bottom 18 %).
 
 ## Beats (seconds)
 

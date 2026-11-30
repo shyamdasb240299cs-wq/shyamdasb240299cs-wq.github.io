@@ -128,22 +128,29 @@
   };
 
   // ------------------------------------------------------------------ erasing and smudges
-  /* black out chalk under felt footprints (board-cm quads), strength 0..1 (less than 1 leaves a ghost) */
-  P.erase = function (quads, strength = 0.94) {
-    lx.save(); lx.fillStyle = '#000'; lx.globalAlpha = strength;
-    lx.beginPath(); for (const q of quads) { q.forEach((p, i) => { const c = CD.cv(p[0], p[1]); i ? lx.lineTo(c[0], c[1]) : lx.moveTo(c[0], c[1]); }); lx.closePath(); }
-    lx.fill(); lx.restore();
+  /* Wipe chalk under brush footprints (board-cm quads). The chalk that was there is smeared, not deleted: a blurred
+     copy of it comes back faintly inside the wiped area (a blackboard's grey haze). strength 0..1. */
+  const smearC = {c: null};
+  P.erase = function (quads, strength = 0.95, smear = 0.32) {
+    if (!quads.length) return;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const q of quads) for (const p of q) { const c = CD.cv(p[0], p[1]); x0 = Math.min(x0, c[0]); y0 = Math.min(y0, c[1]); x1 = Math.max(x1, c[0]); y1 = Math.max(y1, c[1]); }
+    x0 = Math.max(0, Math.floor(x0 - 8)); y0 = Math.max(0, Math.floor(y0 - 8)); x1 = Math.min(B.W, Math.ceil(x1 + 8)); y1 = Math.min(B.H, Math.ceil(y1 + 8)); const w = x1 - x0, h = y1 - y0; if (w <= 2 || h <= 2) return;
+    const sw = Math.max(1, Math.round(w / 10)), sh = Math.max(1, Math.round(h / 10));
+    if (!smearC.c || smearC.c.width < sw || smearC.c.height < sh) smearC.c = CD.cvs(Math.max(sw, 64), Math.max(sh, 64));
+    const sx = smearC.c.getContext('2d'); sx.setTransform(1, 0, 0, 1, 0, 0); sx.clearRect(0, 0, smearC.c.width, smearC.c.height); sx.imageSmoothingQuality = 'high'; sx.drawImage(L, x0, y0, w, h, 0, 0, sw, sh);
+    const path = () => { lx.beginPath(); for (const q of quads) { q.forEach((p, i) => { const c = CD.cv(p[0], p[1]); i ? lx.lineTo(c[0], c[1]) : lx.moveTo(c[0], c[1]); }); lx.closePath(); } };
+    lx.save(); path(); lx.fillStyle = '#000'; lx.globalAlpha = strength; lx.fill(); lx.restore();
+    if (smear > 0) { lx.save(); path(); lx.clip(); lx.globalCompositeOperation = 'lighter'; lx.globalAlpha = smear; lx.imageSmoothingQuality = 'high'; lx.drawImage(smearC.c, 0, 0, sw, sh, x0 - 6, y0 + 4, w + 12, h); lx.restore(); }
   };
-  /* the haze a felt leaves: faint dust over the wiped area, streaked along the wipe; a = how much chalk it carried */
+  /* faint streaks a brush leaves on bare slate where it wiped (a = 0..1) */
   P.smudge = (quads, a, dir = 0) => { if (a > 0.003 && quads.length) smudges.push({quads, a, dir}); };
   function drawSmudge(bc, s) {
     bc.save(); bc.beginPath(); for (const q of s.quads) { q.forEach((p, i) => { const c = CD.cv(p[0], p[1]); i ? bc.lineTo(c[0], c[1]) : bc.moveTo(c[0], c[1]); }); bc.closePath(); }
-    bc.clip(); bc.globalAlpha = Math.min(1, s.a); bc.fillStyle = 'rgba(220,224,226,0.055)'; bc.fill();
-    // streaks
+    bc.clip();
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const q of s.quads) for (const p of q) { const c = CD.cv(p[0], p[1]); x0 = Math.min(x0, c[0]); y0 = Math.min(y0, c[1]); x1 = Math.max(x1, c[0]); y1 = Math.max(y1, c[1]); }
-    bc.lineCap = 'round';
-    for (let i = 0; i < 26; i++) { const y = y0 + hash(i, 711) * (y1 - y0); bc.strokeStyle = `rgba(225,228,230,${(0.02 + hash(i, 712) * 0.035).toFixed(3)})`; bc.lineWidth = 3 + hash(i, 713) * 9;
-      bc.beginPath(); bc.moveTo(x0, y); bc.lineTo(x1, y + (hash(i, 714) - 0.5) * 14); bc.stroke(); }
+    bc.lineCap = 'round'; bc.globalAlpha = Math.min(1, s.a);
+    for (let i = 0; i < 22; i++) { const y = y0 + hash(i, 711) * (y1 - y0); bc.strokeStyle = `rgba(225,228,230,${(0.008 + hash(i, 712) * 0.016).toFixed(3)})`; bc.lineWidth = 2 + hash(i, 713) * 7;
+      bc.beginPath(); bc.moveTo(x0, y); bc.lineTo(x1, y + (hash(i, 714) - 0.5) * 10); bc.stroke(); }
     bc.restore();
   }
 
@@ -164,32 +171,42 @@
   const rrect = (x0, y0, x1, y1, r) => { const o = []; const c = (cx, cy, a0) => { for (let i = 0; i <= 4; i++) { const a = a0 + i / 4 * Math.PI / 2; o.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } };
     c(x0 + r, y1 - r, Math.PI / 2); c(x0 + r, y0 + r, Math.PI); c(x1 - r, y0 + r, Math.PI * 1.5); c(x1 - r, y1 - r, 0); return o; };
   P.shapes = {circle, rrect};
-  /* The lady duster the stickman draws: a smaller duster with long lashes, lips and a bow. q: {blink, lash, pucker, gaze, smile} */
+  /* The lady duster the stickman draws: the same upright brush-eraser as the real one (hourglass body, a dense
+     bristle fringe at the sides and bottom, stick arms and legs), with long lashes, soft brows, heart lips, a bow
+     and tiny heels. Origin: between her feet on the floor line. q: {blink, lash, pucker, gaze} */
   P.lady = function (q = {}) {
     const bl = q.blink || 0, pk = q.pucker || 0, lash = q.lash || 0, gz = q.gaze || [0.3, 0], s = [];
-    s.push({pts: rrect(-9, 2.4, 9, 11.4, 2.3), w: 0.78, closed: true, tau: 0.5});              // body
-    s.push({pts: [[-8.9, 4.6], [-3, 4.45], [3, 4.6], [8.9, 4.45]], w: 0.62});                    // felt line
-    const zz = []; for (let i = 0; i <= 14; i++) zz.push([-8.2 + i * 16.4 / 14, i % 2 ? 4.1 : 2.9]); s.push({pts: zz, w: 0.42, raw: true, alpha: 0.85}); // felt hatching
-    s.push({pts: [[-4.3, 2.4], [-4.5, 1.1], [-4.7, 0.25]], w: 0.6}); s.push({pts: [[-4.7, 0.25], [-5.9, 0.15], [-6.6, 0.25]], w: 0.55}); // legs and little heels
-    s.push({pts: [[4.3, 2.4], [4.5, 1.1], [4.7, 0.25]], w: 0.6}); s.push({pts: [[4.7, 0.25], [5.9, 0.15], [6.6, 0.25]], w: 0.55});
-    s.push({pts: [[-9, 7.6], [-10.6, 6.9], [-11.5, 5.4]], w: 0.55}); s.push({pts: [[-11.5, 5.4]], dot: 0.55});              // arms
-    s.push({pts: [[9, 7.6], [10.6, 6.9], [11.5, 5.4]], w: 0.55}); s.push({pts: [[11.5, 5.4]], dot: 0.55});
-    for (const sd of [-1, 1]) { // eyes: open ovals, or a closed lash line when blinking
-      const ex = sd * 3.3, ey = 8.2, ry = 1.9 * (1 - 0.92 * bl);
-      s.push({pts: circle(ex, ey, 1.5, Math.max(0.15, ry), Math.PI / 2, Math.PI / 2 + Math.PI * 2, 14), w: 0.48});
-      s.push({pts: [[ex + gz[0] * 0.55, ey - 0.25 + gz[1] * 0.5]], dot: 0.72 * Math.max(0.001, 1 - bl * 1.4)});
-      for (let k = 0; k < 3; k++) { // three lashes over the outer top of each eye, fluttering with q.lash
-        const wob = Math.sin(lash * Math.PI * 6 + k) * 0.22 * Math.min(1, lash * 4), a0 = Math.PI / 2 + sd * (-0.5 - k * 0.42), a1 = a0 + sd * -0.25 + wob;
-        const bx = ex + Math.cos(a0) * 1.5, by = ey + Math.sin(a0) * Math.max(0.3, ry);
-        s.push({pts: [[bx, by], [bx + Math.cos(a1) * 1.4, by + Math.sin(a1) * 1.4]], w: 0.34}); }
+    const D = CD.DUSTER, kx = 0.9, ky = 0.9, by = 5.0 + D.H / 2 * ky; // body centre height
+    const body = D.outlinePts(0).filter((p, i) => i % 2 === 0).map(p => [p[0] * kx, by + p[1] * ky]);
+    s.push({pts: body, w: 0.62, closed: true, raw: true});                                        // body
+    for (const sd of [-1, 1]) { const zz = []; // bristle fringe down each side: short, dense, soft
+      for (let i = 0; i <= 34; i++) { const yy = -D.H / 2 + 1.2 + (D.H - 2.4) * i / 34, xx = sd * (D.halfW(yy) * kx + 0.28 + (i % 2) * 0.42); zz.push([xx, by + yy * ky]); }
+      s.push({pts: zz, w: 0.26, raw: true, alpha: 0.9}); }
+    { const zz = []; for (let i = 0; i <= 16; i++) { const xx = -2.2 + 4.4 * i / 16; zz.push([xx, by - D.H / 2 * ky - 0.25 - (i % 2) * 0.4]); } s.push({pts: zz, w: 0.26, raw: true, alpha: 0.9}); }
+    const ey = by + D.eyeY * ky, mx = 0, my = by + D.mouthY * ky;
+    for (const sd of [-1, 1]) {
+      const ex = sd * 1.42 * kx, ry = 1.22 * (1 - 0.93 * bl);
+      s.push({pts: circle(ex, ey, 0.98, Math.max(0.12, ry), Math.PI / 2, Math.PI / 2 + Math.PI * 2, 16), w: 0.36});
+      s.push({pts: [[ex + gz[0] * 0.36, ey - 0.12 + gz[1] * 0.3]], dot: 0.5 * Math.max(0.001, 1 - bl * 1.4)});
+      for (let k = 0; k < 3; k++) { // lashes on the outer top, curling out; they flutter with q.lash
+        const wob = Math.sin(lash * Math.PI * 6 + k) * 0.25 * Math.min(1, lash * 4), a0 = Math.PI / 2 - sd * (0.35 + k * 0.38), a1 = a0 - sd * 0.32 + wob;
+        const bx = ex + Math.cos(a0) * 0.98, byy = ey + Math.sin(a0) * Math.max(0.25, ry);
+        s.push({pts: [[bx, byy], [bx + Math.cos(a1) * 0.62, byy + Math.sin(a1) * 0.62], [bx + Math.cos(a1 - sd * 0.5) * 0.95, byy + Math.sin(a1 - sd * 0.5) * 0.95]], w: 0.22}); }
+      s.push({pts: circle(ex, ey + 1.45, 0.95, 0.35, Math.PI * 0.15, Math.PI * 0.85, 8), w: 0.22, alpha: 0.85});     // soft brow
     }
-    // lips: a little heart-bow mouth, pursed into a kiss when puckered
-    const mx = 0.25, my = 5.4, lw = 1.6 * (1 - 0.45 * pk), lh = 0.75 * (1 + 0.5 * pk);
-    s.push({pts: [[mx - lw, my], [mx - lw * 0.5, my + lh * 0.8], [mx, my + lh * 0.35], [mx + lw * 0.5, my + lh * 0.8], [mx + lw, my], [mx, my - lh], [mx - lw, my]], w: 0.42, fill: 0.55});
-    s.push({pts: [[-6.1, 11.4], [-7.6, 12.6], [-8.0, 11.6], [-6.1, 11.4], [-4.4, 12.6], [-4.1, 11.5], [-6.1, 11.4]], w: 0.45}); // bow
-    for (const sd of [-1, 1]) s.push({pts: [[sd * 6.4 - 0.7, 6.3], [sd * 6.4 - 0.2, 6.8], [sd * 6.4 + 0.3, 6.3], [sd * 6.4 + 0.8, 6.8]], w: 0.3, raw: true, alpha: 0.7}); // blush
+    const lw = 0.95 * (1 - 0.42 * pk), lh = 0.5 * (1 + 0.6 * pk);                                       // heart lips, pursed when puckered
+    s.push({pts: [[mx - lw, my], [mx - lw * 0.5, my + lh * 0.85], [mx, my + lh * 0.35], [mx + lw * 0.5, my + lh * 0.85], [mx + lw, my], [mx, my - lh], [mx - lw, my]], w: 0.26, fill: 0.5});
+    for (const sd of [-1, 1]) s.push({pts: [[sd * 2.05 - 0.45, my + 0.55], [sd * 2.05 - 0.15, my + 0.85], [sd * 2.05 + 0.15, my + 0.55], [sd * 2.05 + 0.45, my + 0.85]], w: 0.18, raw: true, alpha: 0.7}); // blush
+    const tx = 1.6, ty = by + D.H / 2 * ky + 0.25;                                                        // a bow on top
+    s.push({pts: [[tx, ty], [tx - 1.3, ty + 1.0], [tx - 1.5, ty - 0.1], [tx, ty], [tx + 1.3, ty + 1.0], [tx + 1.5, ty - 0.1], [tx, ty]], w: 0.26});
+    const ay = by + D.shY * ky;                                                                           // stick arms, dot hands
+    for (const sd of [-1, 1]) { const x0 = sd * D.halfW(D.shY) * kx; s.push({pts: [[x0, ay], [x0 + sd * 1.6, ay - 1.7], [x0 + sd * 2.1, ay - 3.4]], w: 0.36}); s.push({pts: [[x0 + sd * 2.1, ay - 3.4]], dot: 0.42}); }
+    for (const sd of [-1, 1]) { const hx = sd * 1.25; s.push({pts: [[hx, 5.0], [hx + sd * 0.15, 2.5], [hx + sd * 0.05, 0.45]], w: 0.36}); // legs with tiny heels
+      s.push({pts: [[hx + sd * 0.05, 0.45], [hx + sd * 0.9, 0.3], [hx + sd * 1.2, 0.45]], w: 0.3}); s.push({pts: [[hx + sd * 0.1, 0.45], [hx + sd * 0.05, 0.05]], w: 0.24}); }
     return s;
   };
+  /* The ground line the chalk draws for the stickman (x0..x1 at height y): one long, slightly wavy stroke. */
+  P.ground = function (x0, x1, y) { const pts = []; for (let i = 0; i <= 24; i++) { const u = i / 24; pts.push([x0 + (x1 - x0) * u, y + Math.sin(u * 9.3) * 0.12 + Math.sin(u * 23) * 0.05]); } return [{pts, w: 0.78, raw: true}]; };
   /* The idea bulb (origin at the glass centre). */
   P.bulb = function (rays = 0) {
     const s = [];

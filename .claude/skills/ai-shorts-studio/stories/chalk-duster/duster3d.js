@@ -1,207 +1,258 @@
-/* The duster, a 3D cartoon character (three.js): a varnished wooden block on a felt pad, glossy eyes with
-   eyelids, carved brows, a painted mouth (a live decal) with pop-out 3D lips for kisses, rubber-hose arms
-   with white gloves, stubby legs with red shoes.
-   Local frame: origin at the body centre, +z = the face (front), the felt pad on the back (-z), +x = its left
-   on screen when facing the camera. Built once, then posed every frame from a plain object (CD.poseDuster). */
+/* The duster: an upright blackboard brush-eraser that comes alive (three.js).
+   - Body: a varnished wooden back with an hourglass outline and rounded edges, a black brush plate, and a dense pad
+     of short, even bristles (instanced tufts with rounded tips, dusty with chalk).
+   - Face, on the wooden back: glossy eyes (textured iris and pupil, catch-lights), eyelids with lash lines, dark
+     brows, a painted mouth (a live decal) and 3D lips for kisses.
+   - Limbs: chalk-white stick arms and legs like the stickman's (two-bone IK, smooth bends). They draw themselves
+     on when it wakes (grow 0..1).
+   Local frame: origin at the body centre; y = the long axis (up when standing); +z = the face; bristles point to -z.
+   CD.poseDuster(dk, pose) sets everything from a plain object every frame. */
 (function (G) {
   'use strict';
   const T = G.THREE, CD = G.CD;
-  const D = CD.DUSTER = {w: 24, h: 12.6, woodD: 5.4, front: 3.85, back: -3.85, feltZ: -2.6, eyeX: 4.6, eyeY: 2.0, eyeR: 2.45,
-    browY: 5.35, mouthY: -3.0, shX: 11.7, shY: 0.6, shZ: 1.6, hipX: 5.2, hipY: -5.4, hipZ: 1.5, arm: 10.5, leg: 5.0};
-  const V = (x, y, z) => new T.Vector3(x, y, z);
+  const D = CD.DUSTER = {
+    H: 15.5, W: 6.6,                                     // body height and width (cm)
+    zTip: -2.85, zBase: -0.65, zWood: -0.15, zFront: 2.85, // depth layers: bristle tips, brush plate, wood, face
+    eyeX: 1.5, eyeY: 3.45, eyeR: 1.16, browY: 5.2, mouthY: 0.75,
+    shY: -1.0, shZ: 1.3, hipX: 1.45, hipZ: 1.3,
+    upper: 3.9, fore: 3.7, thigh: 3.4, shin: 3.4, limbR: 0.3, handR: 0.52, footL: 1.25,
+  };
+  const halfW = y => D.W / 2 - 0.3 * Math.exp(-Math.pow((y + 1.0) / 4.0, 2)); // a gentle waist
+  D.halfW = halfW;
+  const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
   const deg = Math.PI / 180;
+  const LID0 = new T.Color('#5A2E12'), LID1 = new T.Color('#7A2210');
 
+  // the outline (front view) as points, inset from the full size
+  function outlinePts(inset) {
+    const h = D.H / 2 - inset, r = 1.4, pts = [], xr = y => halfW(y) - inset, yb = -h + r, yt = h - r;
+    const arc = (cx, cy, a0, a1) => { for (let i = 0; i <= 8; i++) { const a = a0 + (a1 - a0) * i / 8; pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } };
+    arc(xr(yb) - r, yb, -Math.PI / 2, 0);
+    for (let i = 1; i < 24; i++) { const y = yb + (yt - yb) * i / 24; pts.push([xr(y), y]); }
+    arc(xr(yt) - r, yt, 0, Math.PI / 2); arc(-(xr(yt) - r), yt, Math.PI / 2, Math.PI);
+    for (let i = 1; i < 24; i++) { const y = yt - (yt - yb) * i / 24; pts.push([-xr(y), y]); }
+    arc(-(xr(yb) - r), yb, Math.PI, Math.PI * 1.5);
+    return pts;
+  }
+  D.outlinePts = outlinePts;
+  const shapeOf = pts => { const s = new T.Shape(); pts.forEach((p, i) => i ? s.lineTo(p[0], p[1]) : s.moveTo(p[0], p[1])); s.closePath(); return s; };
+  const inPoly = (pts, x, y) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if (((a[1] > y) !== (b[1] > y)) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  function extrude(pts, depth, bevel, z0) { // flat front/back along z, rounded edges; spans z0 .. z0 + depth + 2 bevel
+    const g = new T.ExtrudeGeometry(shapeOf(pts), {depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.92, bevelSegments: 6, curveSegments: 8, steps: 1});
+    g.translate(0, 0, z0 + bevel);
+    const p = g.attributes.position, uv = g.attributes.uv; // planar UVs: grain runs along the length (y)
+    for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getY(i) + 8.5) / 17, (p.getX(i) + 4) / 8);
+    g.computeVertexNormals(); return g;
+  }
+
+  // ------------------------------------------------------------------ textures
+  function irisCanvas() {
+    const c = CD.cvs(256, 256), x = c.getContext('2d'), R = 128;
+    let g = x.createRadialGradient(R, R, 10, R, R, R); g.addColorStop(0, '#000'); g.addColorStop(0.36, '#0A0604'); g.addColorStop(0.4, '#5C3A1E'); g.addColorStop(0.66, '#7E5128'); g.addColorStop(0.9, '#3F2512'); g.addColorStop(1, '#150B05');
+    x.fillStyle = g; x.beginPath(); x.arc(R, R, R, 0, 7); x.fill();
+    x.globalAlpha = 0.35; x.lineWidth = 1.6; // fibres
+    for (let i = 0; i < 90; i++) { const a = i / 90 * Math.PI * 2 + CD.hash(i, 3) * 0.05; x.strokeStyle = CD.hash(i, 4) > 0.5 ? '#B07A44' : '#2A170A';
+      x.beginPath(); x.moveTo(R + Math.cos(a) * R * 0.42, R + Math.sin(a) * R * 0.42); x.lineTo(R + Math.cos(a) * R * (0.8 + CD.hash(i, 5) * 0.15), R + Math.sin(a) * R * (0.8 + CD.hash(i, 5) * 0.15)); x.stroke(); }
+    x.globalAlpha = 1; x.fillStyle = '#000'; x.beginPath(); x.arc(R, R, R * 0.36, 0, 7); x.fill();
+    return c;
+  }
+  function bristleCanvas() { // along the tuft: dark root, grey middle, chalk-dusty tip
+    const c = CD.cvs(8, 256), x = c.getContext('2d'), g = x.createLinearGradient(0, 256, 0, 0);
+    g.addColorStop(0, '#16171A'); g.addColorStop(0.45, '#2A2C31'); g.addColorStop(0.72, '#45474D'); g.addColorStop(0.88, '#8C8D8E'); g.addColorStop(1, '#CFCDC6');
+    x.fillStyle = g; x.fillRect(0, 0, 8, 256); return c;
+  }
+  function woodVertical() {
+    const w = CD.woodCanvas(1024, 512, {base: '#8E5528', dark: '#4E260D', light: '#B87A43', seed: 13, lines: 190, knot: [0.64, 0.38], pore: 8});
+    return w;
+  }
+
+  // ------------------------------------------------------------------ build
   function build(S) {
     const root = new T.Group(), body = new T.Group(); root.add(body); S.add(root);
-    const woodC = CD.woodCanvas(1024, 512, {base: '#A35F2C', dark: '#5A2C10', light: '#CB8A4F', seed: 3, lines: 170, knot: [0.78, 0.3]});
-    const woodTex = CD.tex(woodC); woodTex.anisotropy = 8;
-    const wood = new T.MeshPhysicalMaterial({map: woodTex, roughness: 0.38, clearcoat: 0.55, clearcoatRoughness: 0.22, bumpMap: woodTex, bumpScale: 0.025, envMapIntensity: 0.55});
-    const feltC = CD.cvs(512, 256); { const x = feltC.getContext('2d'); x.fillStyle = '#3A4150'; x.fillRect(0, 0, 512, 256);
-      for (let i = 0; i < 5200; i++) { x.globalAlpha = 0.18 + CD.hash(i, 9) * 0.3; x.fillStyle = CD.hash(i, 10) > 0.5 ? '#525B6E' : '#262B36'; x.fillRect(CD.hash(i, 11) * 512, CD.hash(i, 12) * 256, 1.5, 1.5); }
-      for (let i = 0; i < 700; i++) { x.globalAlpha = 0.2 + CD.hash(i, 13) * 0.55; x.fillStyle = '#F2EFE8'; x.beginPath(); x.ellipse(CD.hash(i, 14) * 512, CD.hash(i, 15) * 256, 0.8 + CD.hash(i, 16) * 2.4, 0.6 + CD.hash(i, 17), 0, 0, 7); x.fill(); } x.globalAlpha = 1; }
-    const felt = new T.MeshPhysicalMaterial({map: CD.tex(feltC), roughness: 1, sheen: 1, sheenRoughness: 0.7, sheenColor: new T.Color('#9AA3B8'), envMapIntensity: 0.25});
-    const white = new T.MeshPhysicalMaterial({color: '#FBFAF6', roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.1});
-    const black = new T.MeshPhysicalMaterial({color: '#0C0A0A', roughness: 0.2, clearcoat: 1, envMapIntensity: 1.2});
-    const brown = new T.MeshPhysicalMaterial({color: '#24120A', roughness: 0.45, clearcoat: 0.4, envMapIntensity: 0.4});
-    const lidM = new T.MeshPhysicalMaterial({color: '#B06A34', roughness: 0.42, clearcoat: 0.45, clearcoatRoughness: 0.25, envMapIntensity: 0.5});
-    const limb = new T.MeshPhysicalMaterial({color: '#6A3C1E', roughness: 0.42, clearcoat: 0.35, envMapIntensity: 0.5});
-    const glove = new T.MeshPhysicalMaterial({color: '#FBF9F3', roughness: 0.5, clearcoat: 0.25, envMapIntensity: 0.45});
-    const shoe = new T.MeshPhysicalMaterial({color: '#A8201A', roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 0.8});
-    const sole = new T.MeshStandardMaterial({color: '#2A1A12', roughness: 0.7});
-    const lipsM = new T.MeshPhysicalMaterial({color: '#C21F3A', roughness: 0.25, clearcoat: 1, envMapIntensity: 0.7});
-    const heartM = new T.MeshPhysicalMaterial({color: '#FF2E55', roughness: 0.2, clearcoat: 1, emissive: '#400410', envMapIntensity: 1});
-    const M = {wood, felt, white, black, brown, limb, glove, shoe, sole, lipsM, heartM, lidM};
-
-    // body: wood block, felt pad behind it
-    const woodMesh = CD.mesh(CD.roundedBox(D.w, D.h, D.woodD, 4, 1.6), wood, {pos: [0, 0, D.front - D.woodD / 2]}); body.add(woodMesh);
-    const feltMesh = CD.mesh(CD.roundedBox(D.w + 0.5, D.h + 0.4, 2.5, 3, 0.9), felt, {pos: [0, 0, D.feltZ]}); body.add(feltMesh);
-    // eyes: an ellipsoid group per eye holding the eyeball, pupil, catch-light and the two lids
+    const woodTex = CD.tex(woodVertical()); woodTex.anisotropy = 8;
+    const M = {
+      wood: new T.MeshPhysicalMaterial({map: woodTex, roughness: 0.34, clearcoat: 0.6, clearcoatRoughness: 0.18, bumpMap: woodTex, bumpScale: 0.018, envMapIntensity: 0.6}),
+      plate: new T.MeshPhysicalMaterial({color: '#0E0E10', roughness: 0.62, clearcoat: 0.15, envMapIntensity: 0.25}),
+      bristle: new T.MeshStandardMaterial({map: CD.tex(bristleCanvas()), roughness: 0.82, envMapIntensity: 0.25}),
+      white: new T.MeshPhysicalMaterial({color: '#FBFAF7', roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.0}),
+      iris: new T.MeshPhysicalMaterial({map: CD.tex(irisCanvas()), roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.0}),
+      glint: new T.MeshBasicMaterial({color: '#FFFFFF'}),
+      lid: new T.MeshStandardMaterial({color: '#5A2E12', roughness: 0.62, envMapIntensity: 0.1}),
+      lash: new T.MeshStandardMaterial({color: '#140904', roughness: 0.8, envMapIntensity: 0}),
+      brow: new T.MeshStandardMaterial({color: '#1E0F07', roughness: 0.62, envMapIntensity: 0.15}),
+      chalk: new T.MeshStandardMaterial({color: '#FFFFFF', roughness: 0.96, emissive: '#3C3B36', envMapIntensity: 0.2}),
+      lips: new T.MeshStandardMaterial({color: '#6E0619', roughness: 0.5, envMapIntensity: 0.1, emissive: '#1E0105'}),
+      heart: new T.MeshStandardMaterial({color: '#C00A26', roughness: 0.42, emissive: '#5A0612', envMapIntensity: 0.12}),
+    };
+    // wooden back, brush plate
+    const woodMesh = CD.mesh(extrude(outlinePts(0.62), 1.7, 0.65, D.zWood), M.wood); body.add(woodMesh);
+    const plate = CD.mesh(extrude(outlinePts(0.3), 0.3, 0.1, D.zBase), M.plate); body.add(plate);
+    // bristles: a dense hex grid of tufts inside the plate, uneven by a hair in length, tilt and tone
+    const inner = outlinePts(0.4), spots = [], sp = 0.235;
+    for (let row = 0, y = -D.H / 2; y <= D.H / 2; row++, y += sp * 0.866) for (let x = -D.W / 2 + (row % 2) * sp / 2; x <= D.W / 2; x += sp) { const n = spots.length, jx = x + (CD.hash(n, 61) - 0.5) * 0.09, jy = y + (CD.hash(n, 62) - 0.5) * 0.09; if (inPoly(inner, jx, jy)) spots.push([jx, jy]); }
+    const tuftL = (D.zBase - D.zTip) + 0.12, tuft = new T.CapsuleGeometry(0.13, tuftL - 0.26, 3, 7);
+    const bristles = new T.InstancedMesh(tuft, M.bristle, spots.length); bristles.castShadow = true; bristles.receiveShadow = true;
+    const m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), col = new T.Color();
+    spots.forEach((s, i) => {
+      const h = CD.hash(i, 71), L = 1 + (h - 0.5) * 0.06;
+      e.set(-Math.PI / 2 + (CD.hash(i, 72) - 0.5) * 0.05, 0, (CD.hash(i, 73) - 0.5) * 0.05); q.setFromEuler(e);
+      m4.compose(V(s[0], s[1], D.zBase + 0.06 - tuftL * L / 2), q, V(1 + (CD.hash(i, 74) - 0.5) * 0.14, L, 1 + (CD.hash(i, 74) - 0.5) * 0.14));
+      bristles.setMatrixAt(i, m4); const hh = CD.hash(i, 75), k = hh < 0.35 ? 0.55 + hh : 0.82 + hh * 0.22; bristles.setColorAt(i, col.setRGB(k, k, k * 0.98)); // some tufts darker (less dust)
+    });
+    bristles.instanceMatrix.needsUpdate = true; body.add(bristles);
+    // eyes
     const eyes = [];
     for (const sd of [1, -1]) {
-      const g = new T.Group(); g.position.set(sd * D.eyeX, D.eyeY, D.front - 0.55); g.scale.set(1, 1.2, 0.62); body.add(g);
-      const ball = CD.mesh(new T.SphereGeometry(D.eyeR, 40, 28), white, {cast: false}); g.add(ball);
-      const pupil = CD.mesh(new T.SphereGeometry(1.0, 28, 18), black, {cast: false}); g.add(pupil);
-      const glint = new T.Mesh(new T.SphereGeometry(0.26, 12, 8), new T.MeshBasicMaterial({color: '#FFFFFF'})); g.add(glint);
-      const heart = CD.mesh(new T.ExtrudeGeometry(CD.heartShape(), {depth: 0.4, bevelEnabled: true, bevelThickness: 0.15, bevelSize: 0.15, bevelSegments: 3, curveSegments: 16}).center(), heartM, {cast: false});
+      const g = new T.Group(); g.position.set(sd * D.eyeX, D.eyeY, D.zFront - 0.42); g.scale.set(1, 1.14, 0.6); body.add(g);
+      const ball = CD.mesh(new T.SphereGeometry(D.eyeR, 48, 32), M.white, {cast: false}); g.add(ball);
+      // the iris: a cap lying on the eyeball (a flat disc would poke through a closing lid), planar UVs for the radial texture
+      const capT = Math.asin(0.62 / (D.eyeR + 0.006)), ig = new T.SphereGeometry(D.eyeR + 0.006, 48, 10, 0, Math.PI * 2, 0, capT);
+      { const ip = ig.attributes.position, iu = ig.attributes.uv, R0 = (D.eyeR + 0.006) * Math.sin(capT); for (let k = 0; k < ip.count; k++) iu.setXY(k, 0.5 + ip.getX(k) / (2 * R0), 0.5 - ip.getZ(k) / (2 * R0)); }
+      ig.rotateX(Math.PI / 2);
+      const iris = CD.mesh(ig, M.iris, {cast: false}); g.add(iris);
+      const glint = new T.Mesh(new T.SphereGeometry(0.14, 12, 8), M.glint), glint2 = new T.Mesh(new T.SphereGeometry(0.07, 10, 6), M.glint); g.add(glint, glint2);
+      const heart = CD.mesh(new T.ExtrudeGeometry(CD.heartShape(), {depth: 0.25, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1, bevelSegments: 3, curveSegments: 16}).center(), M.heart, {cast: false});
       heart.visible = false; g.add(heart);
-      const up = CD.mesh(new T.SphereGeometry(D.eyeR + 0.14, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2), lidM, {cast: false}); g.add(up);
-      const lo = CD.mesh(new T.SphereGeometry(D.eyeR + 0.1, 40, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), lidM, {cast: false}); g.add(lo);
-      const brow = CD.mesh(CD.roundedBox(5.0, 1.25, 1.1, 2, 0.55), brown, {cast: false}); body.add(brow);
-      eyes.push({sd, g, ball, pupil, glint, heart, up, lo, brow});
+      const up = CD.mesh(new T.SphereGeometry(D.eyeR + 0.08, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2), M.lid, {cast: false}); g.add(up);
+      const lash = new T.Mesh(new T.TorusGeometry(D.eyeR + 0.1, 0.1, 6, 48, Math.PI), M.lash); lash.rotation.x = Math.PI / 2; up.add(lash);
+      const lo = CD.mesh(new T.SphereGeometry(D.eyeR + 0.06, 48, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), M.lid, {cast: false}); g.add(lo);
+      const bs = new T.Shape(); bs.moveTo(-1.1, -0.05); bs.quadraticCurveTo(0, 0.28, 1.1, 0.02); bs.quadraticCurveTo(1.2, 0.12, 1.05, 0.2); bs.quadraticCurveTo(0, 0.78, -1.08, 0.2); bs.quadraticCurveTo(-1.2, 0.08, -1.1, -0.05);
+      const bg = new T.ExtrudeGeometry(bs, {depth: 0.22, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.1, bevelSegments: 4, curveSegments: 16}); bg.center();
+      const brow = CD.mesh(bg, M.brow, {cast: false}); if (sd < 0) brow.scale.x = -1; body.add(brow);
+      eyes.push({sd, g, ball, iris, glint, glint2, heart, up, lash, lo, brow});
     }
-    // the painted mouth: a decal on the front face, redrawn when the mouth changes
-    const mc = CD.cvs(640, 280), mtex = CD.tex(mc); mtex.anisotropy = 4;
-    const mouth = new T.Mesh(new T.PlaneGeometry(16, 7), new T.MeshStandardMaterial({map: mtex, transparent: true, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false}));
-    mouth.position.set(0, D.mouthY + 0.6, D.front + 0.02); body.add(mouth);
+    // painted mouth (decal) and kiss lips
+    const mc = CD.cvs(560, 340), mtex = CD.tex(mc); mtex.anisotropy = 4;
+    const mouth = new T.Mesh(new T.PlaneGeometry(5.6, 3.4), new T.MeshStandardMaterial({map: mtex, transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false}));
+    mouth.position.set(0, D.mouthY, D.zFront + 0.012); body.add(mouth);
     const lips = new T.Group(); lips.visible = false; body.add(lips);
-    const lipRing = CD.mesh(new T.TorusGeometry(0.85, 0.58, 16, 32), lipsM, {cast: false}); lipRing.scale.set(1.2, 0.82, 1); lips.add(lipRing);
-    const lipHole = new T.Mesh(new T.CircleGeometry(0.62, 20), new T.MeshBasicMaterial({color: '#1A0606'})); lipHole.scale.set(1.15, 0.78, 1); lipHole.position.z = -0.2; lips.add(lipHole);
-    // limbs (tube geometry is rebuilt each frame) and their gloves and shoes
-    const arms = [1, -1].map(sd => { const tube = CD.mesh(new T.BufferGeometry(), limb); root.add(tube); const hand = makeGlove(glove); root.add(hand.g); return {sd, tube, hand}; });
-    const legs = [1, -1].map(sd => { const tube = CD.mesh(new T.BufferGeometry(), limb); root.add(tube); const foot = makeShoe(shoe, sole); root.add(foot); return {sd, tube, foot}; });
-    const dk = {root, body, woodMesh, feltMesh, eyes, mouth, mc, mtex, lips, arms, legs, M, mouthKey: ''};
-    return dk;
-  }
-
-  /* A cartoon glove: palm, three fingers and a thumb (curl per finger), a rolled cuff. Local: +y = fingers, +z = back of the hand. */
-  function makeGlove(m) {
-    const g = new T.Group();
-    const palm = CD.mesh(new T.SphereGeometry(1.25, 24, 16), m); palm.scale.set(1.12, 1.0, 0.72); palm.position.y = 0.9; g.add(palm);
-    const cuff = CD.mesh(new T.TorusGeometry(0.98, 0.4, 12, 24), m); cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.15; g.add(cuff);
-    const fingers = [];
-    for (let i = 0; i < 4; i++) {
-      const pivot = new T.Group(), thumb = i === 3; pivot.position.set(thumb ? -1.05 : (i - 1) * 0.72, thumb ? 0.75 : 1.85, thumb ? 0.15 : 0); g.add(pivot);
-      const f = CD.mesh(new T.CapsuleGeometry(thumb ? 0.4 : 0.37, thumb ? 0.75 : 1.05, 4, 10), m); f.position.y = thumb ? 0.5 : 0.62; pivot.add(f);
-      if (thumb) pivot.rotation.z = 0.9;
-      fingers.push(pivot);
-    }
-    return {g, fingers};
-  }
-  const HAND = {open: [0.05, 0.05, 0.05, 0.9, 0.25], spread: [0.05, 0.0, -0.05, 1.1, 0.5], fist: [1.75, 1.8, 1.8, 0.4, 0], grip: [1.2, 1.25, 1.3, 0.55, 0], point: [0.0, 1.8, 1.8, 0.5, 0], relax: [0.45, 0.55, 0.65, 0.75, 0.15]};
-  function poseGlove(h, pose, mixTo, w) {
-    const a = HAND[pose] || HAND.open, b = mixTo ? HAND[mixTo] || a : a, k = w || 0;
-    for (let i = 0; i < 4; i++) {
-      const c = a[i] + (b[i] - a[i]) * k, f = h.fingers[i];
-      if (i < 3) { f.rotation.set(c, 0, (i - 1) * -((a[4] + (b[4] - a[4]) * k) * 0.35)); } else { f.rotation.set(0.2, 0, c); }
-    }
-  }
-  /* A cartoon shoe: glossy red upper (toe bulb + heel), a dark sole. Local origin at the ankle; the sole is 1 cm below; toe along +z. */
-  function makeShoe(m, ms) {
-    const g = new T.Group();
-    const toe = CD.mesh(new T.SphereGeometry(1, 28, 18), m); toe.scale.set(1.3, 0.85, 1.55); toe.position.set(0, -0.2, 1.3); g.add(toe);
-    const heel = CD.mesh(new T.SphereGeometry(1, 24, 16), m); heel.scale.set(1.08, 0.95, 1.0); heel.position.set(0, -0.05, -0.35); g.add(heel);
-    const s = CD.mesh(CD.roundedBox(2.5, 0.45, 4.6, 2, 0.2), ms); s.position.set(0, -0.82, 0.55); g.add(s);
-    return g;
+    const ring = CD.mesh(new T.TorusGeometry(0.42, 0.3, 14, 32), M.lips, {cast: false}); ring.scale.set(1.18, 0.82, 1); lips.add(ring);
+    const hole = new T.Mesh(new T.CircleGeometry(0.3, 20), new T.MeshBasicMaterial({color: '#160505'})); hole.scale.set(1.15, 0.75, 1); hole.position.z = -0.12; lips.add(hole);
+    // limbs: chalk tubes rebuilt per frame, dot hands, short foot strokes
+    const arms = [1, -1].map(sd => { const tube = CD.mesh(new T.BufferGeometry(), M.chalk); const hand = CD.mesh(new T.SphereGeometry(D.handR, 20, 14), M.chalk); root.add(tube, hand); return {sd, tube, hand}; });
+    const legs = [1, -1].map(sd => { const tube = CD.mesh(new T.BufferGeometry(), M.chalk); const foot = CD.mesh(new T.CapsuleGeometry(D.limbR * 1.05, D.footL, 4, 10), M.chalk); root.add(tube, foot); return {sd, tube, foot}; });
+    return {root, body, woodMesh, plate, bristles, eyes, mouth, mc, mtex, lips, arms, legs, M, mouthKey: ''};
   }
 
   // ------------------------------------------------------------------ the mouth decal
-  /* m: {shape: 'line'|'open'|'o'|'yawn'|'teeth'|'wave'|'smirk', open 0..1, smile -1..1, wide, tongue, blush, red} */
+  /* m: {shape: 'smile'|'flat'|'frown'|'open'|'o'|'yawn'|'grin'|'smirk'|'wave', open 0..1, smile -1..1, wide, tongue, teeth, blush} */
   function drawMouth(dk, m) {
     const key = JSON.stringify(m); if (key === dk.mouthKey) return; dk.mouthKey = key;
-    const c = dk.mc, x = c.getContext('2d'), k = 40; x.clearRect(0, 0, c.width, c.height);
-    const cx = 320, cy = 164, wide = m.wide == null ? 1 : m.wide, sm = m.smile || 0, op = m.open || 0, sh = m.shape || 'line';
-    if (m.blush > 0.01) for (const sd of [-1, 1]) { const q = x.createRadialGradient(cx + sd * 6.6 * k, cy - 0.6 * k, 0, cx + sd * 6.6 * k, cy - 0.6 * k, 1.5 * k);
-      q.addColorStop(0, `rgba(255,96,110,${(0.75 * m.blush).toFixed(3)})`); q.addColorStop(1, 'rgba(255,96,110,0)'); x.fillStyle = q; x.beginPath(); x.ellipse(cx + sd * 6.6 * k, cy - 0.6 * k, 1.6 * k, 1.0 * k, 0, 0, 7); x.fill(); }
-    const ink = '#2A120A', inside = '#3E120C', tongue = '#E25A67';
-    x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = ink; x.lineWidth = 0.5 * k;
-    const W = 2.4 * k * wide;
-    if (sh === 'line' || sh === 'smirk') {
-      const sk = sh === 'smirk' ? 0.7 : 0; x.beginPath(); x.moveTo(cx - W, cy - sm * 0.5 * k + sk * 0.5 * k); x.quadraticCurveTo(cx + sk * W * 0.3, cy + sm * 1.6 * k, cx + W, cy - sm * 0.5 * k - sk * 0.9 * k); x.stroke();
-      if (Math.abs(sm) > 0.4 && sh === 'line') for (const sd of [-1, 1]) { x.lineWidth = 0.35 * k; x.beginPath(); x.arc(cx + sd * (W + 0.15 * k), cy - sm * 0.5 * k, 0.32 * k, sd > 0 ? Math.PI * 0.6 : -Math.PI * 0.4, sd > 0 ? Math.PI * 1.4 : Math.PI * 0.4); x.stroke(); }
-    } else if (sh === 'wave') {
-      x.beginPath(); for (let i = 0; i <= 24; i++) { const u = i / 24, px = cx - W + 2 * W * u, py = cy + Math.sin(u * Math.PI * 3) * 0.35 * k; i ? x.lineTo(px, py) : x.moveTo(px, py); } x.stroke();
-    } else if (sh === 'o') {
-      const r = (0.55 + op * 0.9) * k; x.beginPath(); x.ellipse(cx, cy, r * 0.85, r, 0, 0, 7); x.fillStyle = inside; x.fill(); x.stroke();
-    } else if (sh === 'teeth') {
-      const h = (0.9 + op * 0.8) * k; x.beginPath(); x.roundRect(cx - W, cy - h / 2, 2 * W, h, 0.35 * k); x.fillStyle = '#FFFDF6'; x.fill(); x.stroke();
-      x.lineWidth = 0.18 * k; x.beginPath(); x.moveTo(cx - W, cy); x.lineTo(cx + W, cy); for (let i = 1; i < 6; i++) { const px = cx - W + i * 2 * W / 6; x.moveTo(px, cy - h / 2); x.lineTo(px, cy + h / 2); } x.stroke();
-    } else { // open / yawn: a dark D (open grin) or a tall oval (yawn), tongue at the bottom
-      const yawn = sh === 'yawn', h = yawn ? (1.0 + op * 3.6) * k : (0.5 + op * 1.6) * k, w = yawn ? W * (0.62 + 0.2 * op) : W;
+    const c = dk.mc, x = c.getContext('2d'), k = 100; x.clearRect(0, 0, c.width, c.height);
+    const cx = 280, cy = 140, sh = m.shape || 'smile', wide = m.wide == null ? 1 : m.wide, sm = m.smile == null ? (sh === 'frown' ? -0.6 : sh === 'flat' ? 0 : 0.6) : m.smile, op = m.open || 0;
+    if (m.blush > 0.01) for (const sd of [-1, 1]) { const bx = cx + sd * 2.05 * k, by = cy - 0.55 * k, q = x.createRadialGradient(bx, by, 0, bx, by, 0.7 * k);
+      q.addColorStop(0, `rgba(255,90,110,${(0.7 * m.blush).toFixed(3)})`); q.addColorStop(1, 'rgba(255,90,110,0)'); x.fillStyle = q; x.beginPath(); x.ellipse(bx, by, 0.75 * k, 0.46 * k, 0, 0, 7); x.fill(); }
+    const ink = '#22100A', inside = '#3B0E0A', tongue = '#D9505F'; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = ink;
+    const W = 1.05 * k * wide;
+    const line = (skew = 0) => { x.lineWidth = 0.2 * k; x.beginPath(); x.moveTo(cx - W, cy - sm * 0.28 * k + skew * 0.2 * k); x.quadraticCurveTo(cx + skew * W * 0.25, cy + sm * 0.62 * k, cx + W, cy - sm * 0.28 * k - skew * 0.42 * k); x.stroke();
+      if (Math.abs(sm) > 0.35 && !skew) for (const sd of [-1, 1]) { x.lineWidth = 0.13 * k; x.beginPath(); const ex = cx + sd * W, ey = cy - sm * 0.28 * k; x.moveTo(ex - sd * 0.06 * k, ey - Math.sign(sm) * 0.16 * k); x.quadraticCurveTo(ex + sd * 0.14 * k, ey, ex - sd * 0.02 * k, ey + Math.sign(sm) * 0.14 * k); x.stroke(); } };
+    if (sh === 'smile' || sh === 'flat' || sh === 'frown') line(0);
+    else if (sh === 'smirk') line(1);
+    else if (sh === 'wave') { x.lineWidth = 0.18 * k; x.beginPath(); for (let i = 0; i <= 28; i++) { const u = i / 28, px = cx - W + 2 * W * u, py = cy + Math.sin(u * Math.PI * 3) * 0.12 * k; i ? x.lineTo(px, py) : x.moveTo(px, py); } x.stroke(); }
+    else { // open shapes: a dark cavity with a tongue (and teeth)
       x.beginPath();
-      if (yawn) x.ellipse(cx, cy - 0.6 * k, w, h / 2 + 0.05 * k, 0, 0, 7);
-      else { x.moveTo(cx - w, cy - sm * 0.4 * k); x.quadraticCurveTo(cx, cy - sm * 0.15 * k, cx + w, cy - sm * 0.4 * k); x.quadraticCurveTo(cx + w * 0.7, cy + h, cx, cy + h); x.quadraticCurveTo(cx - w * 0.7, cy + h, cx - w, cy - sm * 0.4 * k); x.closePath(); }
-      x.fillStyle = inside; x.fill(); x.save(); x.clip();
-      x.fillStyle = tongue; x.beginPath(); x.ellipse(cx + (yawn ? 0 : 0.3 * k), yawn ? cy - 0.6 * k + h * 0.38 : cy + h * 0.95, w * 0.55, (yawn ? 0.75 : 0.55) * k, 0, 0, 7); x.fill();
-      if (m.teeth) { x.fillStyle = '#FFFDF6'; x.fillRect(cx - w, yawn ? cy - h / 2 : cy - sm * 0.4 * k - 0.4 * k, 2 * w, 0.42 * k); }
-      x.restore(); x.stroke();
+      let ty;
+      if (sh === 'o') { const r = (0.24 + op * 0.36) * k; x.ellipse(cx, cy + 0.1 * k, r * 0.82, r, 0, 0, 7); ty = cy + 0.1 * k + r * 0.55; }
+      else if (sh === 'yawn') { const h = (0.6 + op * 1.75) * k, w = W * (0.6 + 0.2 * op); x.ellipse(cx, cy + 0.05 * k, w, h / 2, 0, 0, 7); ty = cy + 0.05 * k + h * 0.33; }
+      else if (sh === 'grin') { const h = (0.45 + op * 0.4) * k; x.moveTo(cx - W * 1.1, cy - 0.15 * k); x.quadraticCurveTo(cx, cy - 0.05 * k, cx + W * 1.1, cy - 0.15 * k); x.quadraticCurveTo(cx + W * 0.8, cy + h, cx, cy + h); x.quadraticCurveTo(cx - W * 0.8, cy + h, cx - W * 1.1, cy - 0.15 * k); ty = cy + h * 0.9; }
+      else { const h = (0.25 + op * 0.85) * k; x.moveTo(cx - W, cy - sm * 0.25 * k); x.quadraticCurveTo(cx, cy - sm * 0.05 * k, cx + W, cy - sm * 0.25 * k); x.quadraticCurveTo(cx + W * 0.7, cy + h, cx, cy + h); x.quadraticCurveTo(cx - W * 0.7, cy + h, cx - W, cy - sm * 0.25 * k); ty = cy + h * 0.92; }
+      x.closePath(); const g = x.createRadialGradient(cx, cy, 0, cx, cy, 1.3 * k); g.addColorStop(0, '#24060A'); g.addColorStop(1, inside); x.fillStyle = g; x.fill(); x.save(); x.clip();
+      if (sh !== 'o' || op > 0.4) { x.fillStyle = tongue; x.beginPath(); x.ellipse(cx + (sh === 'grin' ? 0 : 0.08 * k), ty, W * 0.5, 0.3 * k, 0, 0, 7); x.fill(); }
+      if (m.teeth || sh === 'grin') { const t0 = cy - 0.3 * k, th = (sh === 'grin' ? 0.46 : 0.3) * k; x.fillStyle = '#FFFDF7'; x.fillRect(cx - W * 1.2, t0, W * 2.4, th); if (sh === 'grin') { x.strokeStyle = 'rgba(70,40,30,0.35)'; x.lineWidth = 0.04 * k; for (let i = -3; i <= 3; i++) { x.beginPath(); x.moveTo(cx + i * W * 0.26, t0); x.lineTo(cx + i * W * 0.26, t0 + th); x.stroke(); } } }
+      x.restore(); x.strokeStyle = ink; x.lineWidth = 0.16 * k; x.stroke();
     }
     dk.mtex.needsUpdate = true;
   }
 
   // ------------------------------------------------------------------ limbs
-  const _tmp = new T.Vector3();
-  /* rubber-hose curve from a to b (both in root space) bowing towards pole, length about L */
-  function hose(a, b, pole, L) {
-    const d = a.distanceTo(b), mid = a.clone().add(b).multiplyScalar(0.5);
-    const bow = d < L ? Math.sqrt(L * L - d * d) * 0.5 : 0;
-    const p = pole.clone(); const ab = b.clone().sub(a).normalize(); p.sub(ab.multiplyScalar(p.dot(ab))); if (p.lengthSq() < 1e-6) p.set(0, -1, 0); p.normalize();
-    const c1 = a.clone().lerp(mid, 0.5).add(p.clone().multiplyScalar(bow * 0.8)), c2 = mid.clone().add(p.clone().multiplyScalar(bow)), c3 = b.clone().lerp(mid, 0.5).add(p.clone().multiplyScalar(bow * 0.8));
-    return new T.CatmullRomCurve3([a, c1, c2, c3, b], false, 'centripetal');
+  function ik2(A, B, L1, L2, pole) { // joint position for a two-bone chain A -> J -> B (B clamped to reach)
+    const d = B.clone().sub(A); let Dd = d.length(); const maxD = (L1 + L2) * 0.998, minD = Math.abs(L1 - L2) + 0.2;
+    if (Dd > maxD) { d.setLength(maxD); Dd = maxD; } if (Dd < minD) { d.setLength(minD); Dd = minD; }
+    const u = d.clone().normalize(), a = (L1 * L1 - L2 * L2 + Dd * Dd) / (2 * Dd), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+    const p = pole.clone().sub(u.clone().multiplyScalar(pole.dot(u))); if (p.lengthSq() < 1e-6) p.set(0, 0, 1); p.normalize();
+    return {J: A.clone().add(u.clone().multiplyScalar(a)).add(p.multiplyScalar(h)), B: A.clone().add(d)};
   }
-  function setTube(mesh, curve, r) { if (mesh.geometry) mesh.geometry.dispose(); mesh.geometry = new T.TubeGeometry(curve, 28, r, 12, false); }
-  const basis = new T.Matrix4();
-  function orient(obj, fwd, back) { // +y along fwd, +z along back (orthogonalised)
-    const y = fwd.clone().normalize(), z = back.clone().sub(y.clone().multiplyScalar(back.dot(y))); if (z.lengthSq() < 1e-6) z.set(0, 0, 1); z.normalize();
-    const x = new T.Vector3().crossVectors(y, z); basis.makeBasis(x, y, z); obj.quaternion.setFromRotationMatrix(basis);
+  function limbTube(mesh, pts, grow) { // a smooth chalk stroke through pts, drawn on up to `grow` of its length
+    if (mesh.geometry) mesh.geometry.dispose();
+    const full = new T.CatmullRomCurve3(pts, false, 'centripetal'), g = Math.max(0, Math.min(1, grow == null ? 1 : grow));
+    if (g <= 0.01) { mesh.geometry = new T.BufferGeometry(); mesh.visible = false; return null; }
+    mesh.visible = true; const sub = full.getSpacedPoints(40).slice(0, Math.max(2, Math.round(40 * g) + 1));
+    const curve = g < 1 ? new T.CatmullRomCurve3(sub, false, 'centripetal') : full;
+    mesh.geometry = new T.TubeGeometry(curve, 30, D.limbR, 8, false); return curve.getPoint(1);
   }
 
-  /* Pose the duster. p = {x, y, z, yaw, pitch, roll, sx, sy, sz, red, face: {...}, armL/armR: {hand:[x,y,z] (body space),
-     pole, pose, to, w, back}, legL/legR: {foot:[x,y,z] (world), toe (deg), yaw (deg), pole}} */
+  /* Orientation helpers. Lying = brush down in the tray, long axis along world x, face up. */
+  const Q = {};
+  Q.stand = new T.Quaternion();
+  Q.lying = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(V(0, 0, 1), V(1, 0, 0), V(0, 1, 0)));
+  CD.DQ = Q;
+  const _q = new T.Quaternion(), _e = new T.Euler();
+  function quatOf(p, out = new T.Quaternion()) {
+    if (p.q) out.set(p.q[0], p.q[1], p.q[2], p.q[3]); else out.identity();
+    _e.set((p.pitch || 0) * deg, (p.yaw || 0) * deg, (p.roll || 0) * deg, 'YXZ'); _q.setFromEuler(_e);
+    return out.premultiply(_q);
+  }
+  CD.dusterQuat = quatOf;
+
+  /* Pose the duster: p = {x, y, z, q?, yaw, pitch, roll (deg), sx, sy, red, face: {...}, grow (limbs 0..1),
+     armL/armR: {hand: [x,y,z] body space, pole: [x,y,z]}, legL/legR: {foot: [x,y,z] world, pole, yaw (deg), toe (deg)}} */
   CD.poseDuster = function (dk, p) {
     const r = dk.root, b = dk.body;
-    r.position.set(p.x, p.y, p.z); r.rotation.set((p.pitch || 0) * deg, (p.yaw || 0) * deg, (p.roll || 0) * deg, 'YXZ');
-    const sx = p.sx || 1, sy = p.sy || 1, sz = p.sz || 1; b.scale.set(sx, sy, sz);
-    r.updateMatrixWorld(true);
-    // anger tint on the wood (lids share it)
-    const red = Math.max(0, Math.min(1, p.red || 0)); dk.M.wood.color.setRGB(1, 1 - 0.42 * red, 1 - 0.52 * red);
+    r.position.set(p.x, p.y, p.z); quatOf(p, r.quaternion);
+    const sx = p.sx || 1, sy = p.sy || 1, sz = p.sz || 1; b.scale.set(sx, sy, sz); r.updateMatrixWorld(true);
+    const red = Math.max(0, Math.min(1, p.red || 0)); dk.M.wood.color.setRGB(1, 1 - 0.38 * red, 1 - 0.48 * red); dk.M.lid.color.lerpColors(LID0, LID1, red);
     // face
     const f = p.face || {};
     dk.eyes.forEach((e, i) => {
-      const lid = f.lid ? f.lid[i] : 0, lo = f.low ? f.low[i] : 0, gz = f.gaze || [0, 0], ps = f.pupil == null ? 1 : f.pupil, heart = f.heart || 0;
-      const gx = Math.max(-1, Math.min(1, gz[0])), gy = Math.max(-1, Math.min(1, gz[1]));
-      const dir = V(gx * 0.55, gy * 0.5, 1).normalize();
-      e.pupil.position.copy(dir.clone().multiplyScalar(D.eyeR * 0.93)); e.pupil.scale.set(ps, ps, 0.5); e.pupil.lookAt(e.pupil.position.clone().multiplyScalar(3).add(e.g.position));
-      e.pupil.quaternion.setFromUnitVectors(V(0, 0, 1), dir);
-      e.glint.position.copy(e.pupil.position).add(V(-0.38 * ps, 0.42 * ps, 0.42)); e.glint.visible = heart < 0.5;
-      e.pupil.visible = heart < 0.5;
-      e.heart.visible = heart >= 0.5; if (e.heart.visible) { const hs = 1.2 * (0.6 + 0.4 * Math.min(1, (heart - 0.5) * 2)) * (1 + (f.beat || 0) * 0.18); e.heart.scale.set(hs, hs, hs * 1.4); e.heart.position.set(0, 0, D.eyeR * 0.75); }
-      e.up.rotation.x = (-100 + 190 * Math.max(0, Math.min(1, lid))) * deg; e.up.rotation.z = (f.lidTilt ? f.lidTilt[i] : 0) * deg * e.sd;
-      e.lo.rotation.x = (100 - 150 * Math.max(0, Math.min(1, lo))) * deg;
+      const lid = f.lid ? f.lid[i] : 0.16, lo = f.low ? f.low[i] : 0, gz = f.gaze || [0, 0], ps = f.pupil == null ? 1 : f.pupil, heart = f.heart || 0;
+      const dir = V(Math.max(-1, Math.min(1, gz[0])) * 0.42, Math.max(-1, Math.min(1, gz[1])) * 0.4, 1).normalize();
+      e.iris.position.set(0, 0, 0); e.iris.quaternion.setFromUnitVectors(V(0, 0, 1), dir); e.iris.scale.setScalar(1); e.iris.material = dk.M.iris; e.irisScale = ps;
+      const gl = V(-0.36, 0.42, 0.83).normalize().multiplyScalar(D.eyeR + 0.05), gl2 = V(0.2, -0.12, 0.97).normalize().multiplyScalar(D.eyeR + 0.04);
+      e.glint.position.copy(gl); e.glint2.position.copy(gl2);
+      const hv = heart >= 0.5; e.heart.visible = hv; e.iris.visible = !hv; e.ball.visible = !hv; e.glint2.visible = !hv;
+      if (hv) { const hs = 1.05 * (0.7 + 0.3 * Math.min(1, (heart - 0.5) * 2)) * (1 + (f.beat || 0) * 0.18); e.heart.scale.set(hs, hs, hs * 1.6); e.heart.position.set(gz[0] * 0.2, gz[1] * 0.15, 1.0); e.glint.position.set(-0.45, 0.42, 1.5); }
+      const ua = (-100 + 190 * Math.max(0, Math.min(1, lid))) * deg, la = (100 - 150 * Math.max(0, Math.min(1, lo))) * deg;
+      e.up.rotation.set(ua, 0, (f.lidTilt ? f.lidTilt[i] : 0) * deg * e.sd); e.lo.rotation.x = la;
+      const upPole = V(0, Math.cos(ua), Math.sin(ua)), loPole = V(0, -Math.cos(la), -Math.sin(la));
+      const covered = v => { const n = v.clone().normalize(); return n.dot(upPole) > -0.02 || n.dot(loPole) > -0.02; };
+      e.glint.visible = e.glint.visible && !covered(e.glint.position); e.glint2.visible = e.glint2.visible && !covered(e.glint2.position);
       const by = f.brow ? f.brow[i] : 0, bt = f.tilt ? f.tilt[i] : 0;
-      e.brow.position.set(e.sd * D.eyeX, D.browY + by * 1.4, D.front + 0.25); e.brow.rotation.set(0.15, 0, -e.sd * bt * deg);
-      e.brow.visible = f.noBrow ? false : true;
+      e.brow.position.set(e.sd * D.eyeX, D.browY + by * 0.7, D.zFront + 0.2); e.brow.rotation.set(0.1, 0, -e.sd * bt * deg);
     });
-    drawMouth(dk, f.mouth || {shape: 'line', smile: 0.3});
-    const pk = f.pucker || 0; dk.lips.visible = pk > 0.02; dk.mouth.visible = pk < 0.55;
-    if (dk.lips.visible) { dk.lips.position.set(0, D.mouthY + 0.2, D.front + 0.15 + pk * 1.3); const s = 0.4 + 0.6 * Math.min(1, pk * 1.6); dk.lips.scale.set(s, s, s); }
-    // arms: shoulder on the body (scaled), hand target in body space
+    drawMouth(dk, f.mouth || {shape: 'smile'});
+    const pk = f.pucker || 0; dk.lips.visible = pk > 0.02; dk.mouth.visible = pk < 0.6;
+    if (dk.lips.visible) { const s = 0.4 + 0.6 * Math.min(1, pk * 1.6); dk.lips.position.set(0, D.mouthY + 0.05, D.zFront + 0.12 + pk * 0.55); dk.lips.scale.set(s, s, s); }
+    // limbs (root space; the body's squash moves the shoulders and hips)
+    const grow = p.grow == null ? 1 : p.grow;
     dk.arms.forEach((a, i) => {
-      const q = i ? p.armR : p.armL, sd = a.sd; if (!q) return;
-      const sh = V(sd * D.shX * sx, D.shY * sy, D.shZ * sz), hand = V(q.hand[0] * sx, q.hand[1] * sy, q.hand[2] * sz);
-      const pole = q.pole ? V(...q.pole) : V(sd * 0.4, -1, 0.35);
-      const cur = hose(sh, hand, pole, q.len || D.arm); setTube(a.tube, cur, 0.6);
-      a.hand.g.position.copy(hand); const tan = cur.getTangent(1); orient(a.hand.g, tan, q.back ? V(...q.back) : V(0, 0, 1));
-      poseGlove(a.hand, q.pose || 'open', q.to, q.w); a.hand.g.scale.setScalar(q.scale || 1);
+      const q = i ? p.armR : p.armL; if (!q || grow <= 0) { a.tube.visible = false; a.hand.visible = false; return; }
+      const sd = a.sd, sh = V(sd * (halfW(D.shY) - 0.15) * sx, D.shY * sy, D.shZ * sz), H = V(...q.hand);
+      const {J, B} = ik2(sh, H, D.upper, D.fore, q.pole ? V(...q.pole) : V(sd * 0.5, -1, -0.15));
+      const end = limbTube(a.tube, [sh, J, B], Math.min(1, grow * 1.15));
+      a.hand.visible = grow > 0.85; if (a.hand.visible) { a.hand.position.copy(B); a.hand.scale.setScalar(Math.min(1, (grow - 0.85) / 0.15)); }
+      void end;
     });
-    // legs: hip on the body bottom, foot planted in the world
     dk.legs.forEach((l, i) => {
-      const q = i ? p.legR : p.legL, sd = l.sd; if (!q) return;
-      const hip = V(sd * D.hipX * sx, D.hipY * sy, D.hipZ * sz);
-      const ankleW = V(q.foot[0], q.foot[1], q.foot[2]), ankle = r.worldToLocal(ankleW.clone());
-      const pole = q.pole ? V(...q.pole) : V(sd * 1, 0.1, 0.55);
-      setTube(l.tube, hose(hip, ankle, pole, q.len || D.leg), 0.66);
-      l.foot.position.copy(ankle);
-      // shoes point along world yaw (toe) and pitch; express in root space
-      const qw = new T.Quaternion().setFromEuler(new T.Euler((q.toe || 0) * deg, (q.yaw == null ? sd * 12 : q.yaw) * deg, (q.roll || 0) * deg, 'YXZ'));
-      const rq = new T.Quaternion(); r.getWorldQuaternion(rq); l.foot.quaternion.copy(rq.invert().multiply(qw));
+      const q = i ? p.legR : p.legL; if (!q || grow <= 0) { l.tube.visible = false; l.foot.visible = false; return; }
+      const sd = l.sd, hip = V(sd * D.hipX * sx, -D.H / 2 * sy + 0.3, D.hipZ * sz), A = r.worldToLocal(V(...q.foot));
+      const {J, B} = ik2(hip, A, D.thigh, D.shin, q.pole ? V(...q.pole) : V(sd * 0.35, 0, 1));
+      limbTube(l.tube, [hip, J, B], Math.min(1, grow * 1.15));
+      l.foot.visible = grow > 0.85; if (l.foot.visible) {
+        const qw = new T.Quaternion().setFromEuler(new T.Euler((90 + (q.toe || 0)) * deg, (q.yaw == null ? sd * 35 : q.yaw) * deg, 0, 'YXZ')); // capsule axis (y) along the toe direction
+        const rq = new T.Quaternion(); r.getWorldQuaternion(rq); l.foot.quaternion.copy(rq.invert().multiply(qw));
+        const dirW = V(0, 1, 0).applyQuaternion(qw), dirL = dirW.clone().applyQuaternion(new T.Quaternion().copy(r.quaternion).invert());
+        l.foot.position.copy(B).add(dirL.multiplyScalar(D.footL * 0.5)); l.foot.scale.setScalar(Math.min(1, (grow - 0.85) / 0.15));
+      }
     });
     r.updateMatrixWorld(true);
   };
 
-  /* The felt pad's back face, as world corners [x, y, z] (for erasing chalk). */
-  CD.feltQuad = function (dk) {
-    const out = [], hw = (D.w + 0.5) / 2 - 0.6, hh = (D.h + 0.4) / 2 - 0.6, z = D.feltZ - 1.25;
-    for (const [a, b] of [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]]) { _tmp.set(a, b, z); dk.body.localToWorld(_tmp); out.push([_tmp.x, _tmp.y, _tmp.z]); }
+  /* The bristle tips' plane as world corners (for wiping chalk), from a pose object (no rig needed). */
+  const _m = new T.Matrix4(), _qq = new T.Quaternion();
+  CD.brushQuad = function (p) {
+    quatOf(p, _qq); _m.compose(V(p.x, p.y, p.z), _qq, V(p.sx || 1, p.sy || 1, p.sz || 1));
+    const hw = D.W / 2 - 0.45, hh = D.H / 2 - 0.45, out = [];
+    for (const [a, b] of [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]]) { const v = V(a, b, D.zTip).applyMatrix4(_m); out.push([v.x, v.y, v.z]); }
     return out;
   };
   CD.buildDuster = build;
