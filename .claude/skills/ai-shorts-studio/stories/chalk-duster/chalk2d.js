@@ -131,7 +131,7 @@
   /* Wipe chalk under brush footprints (board-cm quads). The chalk that was there is smeared, not deleted: a blurred
      copy of it comes back faintly inside the wiped area (a blackboard's grey haze). strength 0..1. */
   const smearC = {c: null};
-  P.erase = function (quads, strength = 0.95, smear = 0.32) {
+  P.erase = function (quads, strength = 1, smear = 0.015) {
     if (!quads.length) return;
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const q of quads) for (const p of q) { const c = CD.cv(p[0], p[1]); x0 = Math.min(x0, c[0]); y0 = Math.min(y0, c[1]); x1 = Math.max(x1, c[0]); y1 = Math.max(y1, c[1]); }
     x0 = Math.max(0, Math.floor(x0 - 8)); y0 = Math.max(0, Math.floor(y0 - 8)); x1 = Math.min(B.W, Math.ceil(x1 + 8)); y1 = Math.min(B.H, Math.ceil(y1 + 8)); const w = x1 - x0, h = y1 - y0; if (w <= 2 || h <= 2) return;
@@ -148,7 +148,7 @@
     bc.save(); bc.beginPath(); for (const q of s.quads) { q.forEach((p, i) => { const c = CD.cv(p[0], p[1]); i ? bc.lineTo(c[0], c[1]) : bc.moveTo(c[0], c[1]); }); bc.closePath(); }
     bc.clip();
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const q of s.quads) for (const p of q) { const c = CD.cv(p[0], p[1]); x0 = Math.min(x0, c[0]); y0 = Math.min(y0, c[1]); x1 = Math.max(x1, c[0]); y1 = Math.max(y1, c[1]); }
-    bc.lineCap = 'round'; bc.globalAlpha = Math.min(1, s.a);
+    bc.lineCap = 'round'; bc.globalAlpha = Math.min(1, s.a) * 0.45;
     for (let i = 0; i < 22; i++) { const y = y0 + hash(i, 711) * (y1 - y0); bc.strokeStyle = `rgba(225,228,230,${(0.008 + hash(i, 712) * 0.016).toFixed(3)})`; bc.lineWidth = 2 + hash(i, 713) * 7;
       bc.beginPath(); bc.moveTo(x0, y); bc.lineTo(x1, y + (hash(i, 714) - 0.5) * 10); bc.stroke(); }
     bc.restore();
@@ -171,40 +171,51 @@
   const rrect = (x0, y0, x1, y1, r) => { const o = []; const c = (cx, cy, a0) => { for (let i = 0; i <= 4; i++) { const a = a0 + i / 4 * Math.PI / 2; o.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } };
     c(x0 + r, y1 - r, Math.PI / 2); c(x0 + r, y0 + r, Math.PI); c(x1 - r, y0 + r, Math.PI * 1.5); c(x1 - r, y1 - r, 0); return o; };
   P.shapes = {circle, rrect};
-  /* The lady duster the stickman draws: the same upright brush-eraser as the real one (hourglass body, a dense
-     bristle fringe at the sides and bottom, stick arms and legs), with long lashes, soft brows, heart lips, a bow
-     and tiny heels. Origin: between her feet on the floor line. q: {blink, lash, pucker, gaze} */
+  /* The lady duster the stickman draws: the same real brush-eraser (a rounded block over a dense fibre fringe) with
+     stick limbs, drawn in chalk with female features: lashes, soft brows, heart lips, blush, a bow, little heels.
+     Origin: between her feet on the floor line. Lean and squash go in the transform (P.drawing xf.rot / xf.sy).
+     q: {blink, lash (flutter phase), pucker, gaze, smile, surprise, cheek (a hand to her cheek), hug (arms out), kick (heel pop)} */
   P.lady = function (q = {}) {
-    const bl = q.blink || 0, pk = q.pucker || 0, lash = q.lash || 0, gz = q.gaze || [0.3, 0], s = [];
-    const D = CD.DUSTER, kx = 0.9, ky = 0.9, by = 5.0 + D.H / 2 * ky; // body centre height
-    const body = D.outlinePts(0).filter((p, i) => i % 2 === 0).map(p => [p[0] * kx, by + p[1] * ky]);
-    s.push({pts: body, w: 0.62, closed: true, raw: true});                                        // body
-    for (const sd of [-1, 1]) { const zz = []; // bristle fringe down each side: short, dense, soft
-      for (let i = 0; i <= 34; i++) { const yy = -D.H / 2 + 1.2 + (D.H - 2.4) * i / 34, xx = sd * (D.halfW(yy) * kx + 0.28 + (i % 2) * 0.42); zz.push([xx, by + yy * ky]); }
-      s.push({pts: zz, w: 0.26, raw: true, alpha: 0.9}); }
-    { const zz = []; for (let i = 0; i <= 16; i++) { const xx = -2.2 + 4.4 * i / 16; zz.push([xx, by - D.H / 2 * ky - 0.25 - (i % 2) * 0.4]); } s.push({pts: zz, w: 0.26, raw: true, alpha: 0.9}); }
-    const ey = by + D.eyeY * ky, mx = 0, my = by + D.mouthY * ky;
+    const D = CD.DUSTER, k = 0.86, bh = D.H * k, bw = D.W * k, by0 = 5.0, by = by0 + bh / 2, s = [];
+    const bl = q.blink || 0, pk = q.pucker || 0, lash = q.lash || 0, gz = q.gaze || [0.3, 0], su = q.surprise || 0, sm = q.smile == null ? 0.6 : q.smile;
+    s.push({pts: rrect(-bw / 2, by0 + 0.4, bw / 2, by0 + bh, 0.75), w: 0.6, closed: true, raw: true});      // the wooden block
+    for (const sd of [-1, 1]) { const zz = []; for (let i = 0; i <= 38; i++) { const yy = by0 + 0.9 + (bh - 1.6) * i / 38; zz.push([sd * (bw / 2 + 0.12 + (i % 2) * 0.32), yy]); } s.push({pts: zz, w: 0.22, raw: true, alpha: 0.9}); } // fibre fringe
+    { const zz = []; for (let i = 0; i <= 22; i++) { const xx = -bw / 2 + 0.5 + (bw - 1) * i / 22; zz.push([xx, by0 + 0.35 - (i % 2) * 0.32]); } s.push({pts: zz, w: 0.22, raw: true, alpha: 0.9}); }
+    const ey = by + D.eyeY * k * 0.82, my = by + D.mouthY * k * 0.75;
     for (const sd of [-1, 1]) {
-      const ex = sd * 1.42 * kx, ry = 1.22 * (1 - 0.93 * bl);
-      s.push({pts: circle(ex, ey, 0.98, Math.max(0.12, ry), Math.PI / 2, Math.PI / 2 + Math.PI * 2, 16), w: 0.36});
-      s.push({pts: [[ex + gz[0] * 0.36, ey - 0.12 + gz[1] * 0.3]], dot: 0.5 * Math.max(0.001, 1 - bl * 1.4)});
-      for (let k = 0; k < 3; k++) { // lashes on the outer top, curling out; they flutter with q.lash
-        const wob = Math.sin(lash * Math.PI * 6 + k) * 0.25 * Math.min(1, lash * 4), a0 = Math.PI / 2 - sd * (0.35 + k * 0.38), a1 = a0 - sd * 0.32 + wob;
-        const bx = ex + Math.cos(a0) * 0.98, byy = ey + Math.sin(a0) * Math.max(0.25, ry);
-        s.push({pts: [[bx, byy], [bx + Math.cos(a1) * 0.62, byy + Math.sin(a1) * 0.62], [bx + Math.cos(a1 - sd * 0.5) * 0.95, byy + Math.sin(a1 - sd * 0.5) * 0.95]], w: 0.22}); }
-      s.push({pts: circle(ex, ey + 1.45, 0.95, 0.35, Math.PI * 0.15, Math.PI * 0.85, 8), w: 0.22, alpha: 0.85});     // soft brow
+      const ex = sd * 1.1, ry = (0.62 + 0.18 * su) * (1 - 0.92 * bl), rx = 0.42 + 0.1 * su;
+      if (su > 0.4) s.push({pts: circle(ex, ey, rx, Math.max(0.1, ry), Math.PI / 2, Math.PI / 2 + Math.PI * 2, 16), w: 0.2});
+      s.push({pts: [[ex + gz[0] * 0.18, ey + gz[1] * 0.15 - (su > 0.4 ? 0 : 0.02)]], dot: su > 0.4 ? 0.18 : Math.max(0.001, Math.min(rx, Math.max(0.06, ry)) * (1 - bl * 0.85))});
+      if (su <= 0.4) s.push({pts: circle(ex + gz[0] * 0.18, ey + gz[1] * 0.15, rx * 0.85, Math.max(0.08, ry * 0.92), 0, Math.PI * 2, 14), w: 0.12, fill: true}); // filled eye like the stickman's
+      for (let j = 0; j < 3; j++) { // lashes over the outer top, fluttering
+        const wob = Math.sin(lash * Math.PI * 6 + j) * 0.3 * Math.min(1, lash * 4), a0 = Math.PI / 2 - sd * (0.25 + j * 0.42), a1 = a0 - sd * 0.38 + wob;
+        const bx = ex + Math.cos(a0) * rx, byy = ey + Math.sin(a0) * Math.max(0.12, ry);
+        s.push({pts: [[bx, byy], [bx + Math.cos(a1) * 0.42, byy + Math.sin(a1) * 0.42], [bx + Math.cos(a1 - sd * 0.45) * 0.68, byy + Math.sin(a1 - sd * 0.45) * 0.68]], w: 0.16}); }
+      s.push({pts: circle(ex, ey + 1.05 + su * 0.25, 0.5, 0.2, Math.PI * 0.18, Math.PI * 0.82, 8), w: 0.16, alpha: 0.85}); // soft brow
     }
-    const lw = 0.95 * (1 - 0.42 * pk), lh = 0.5 * (1 + 0.6 * pk);                                       // heart lips, pursed when puckered
-    s.push({pts: [[mx - lw, my], [mx - lw * 0.5, my + lh * 0.85], [mx, my + lh * 0.35], [mx + lw * 0.5, my + lh * 0.85], [mx + lw, my], [mx, my - lh], [mx - lw, my]], w: 0.26, fill: 0.5});
-    for (const sd of [-1, 1]) s.push({pts: [[sd * 2.05 - 0.45, my + 0.55], [sd * 2.05 - 0.15, my + 0.85], [sd * 2.05 + 0.15, my + 0.55], [sd * 2.05 + 0.45, my + 0.85]], w: 0.18, raw: true, alpha: 0.7}); // blush
-    const tx = 1.6, ty = by + D.H / 2 * ky + 0.25;                                                        // a bow on top
-    s.push({pts: [[tx, ty], [tx - 1.3, ty + 1.0], [tx - 1.5, ty - 0.1], [tx, ty], [tx + 1.3, ty + 1.0], [tx + 1.5, ty - 0.1], [tx, ty]], w: 0.26});
-    const ay = by + D.shY * ky;                                                                           // stick arms, dot hands
-    for (const sd of [-1, 1]) { const x0 = sd * D.halfW(D.shY) * kx; s.push({pts: [[x0, ay], [x0 + sd * 1.6, ay - 1.7], [x0 + sd * 2.1, ay - 3.4]], w: 0.36}); s.push({pts: [[x0 + sd * 2.1, ay - 3.4]], dot: 0.42}); }
-    for (const sd of [-1, 1]) { const hx = sd * 1.25; s.push({pts: [[hx, 5.0], [hx + sd * 0.15, 2.5], [hx + sd * 0.05, 0.45]], w: 0.36}); // legs with tiny heels
-      s.push({pts: [[hx + sd * 0.05, 0.45], [hx + sd * 0.9, 0.3], [hx + sd * 1.2, 0.45]], w: 0.3}); s.push({pts: [[hx + sd * 0.1, 0.45], [hx + sd * 0.05, 0.05]], w: 0.24}); }
+    const lw = 0.62 * (1 - 0.45 * pk), lh = 0.32 * (1 + 0.7 * pk) + 0.12 * sm * (1 - pk), mx = 0.05 * pk;
+    s.push({pts: [[mx - lw, my], [mx - lw * 0.5, my + lh * 0.85], [mx, my + lh * 0.35], [mx + lw * 0.5, my + lh * 0.85], [mx + lw, my], [mx, my - lh * (1 + 0.6 * sm * (1 - pk))], [mx - lw, my]], w: 0.18, fill: 0.55});
+    for (const sd of [-1, 1]) s.push({pts: [[sd * 1.75 - 0.3, my + 0.42], [sd * 1.75 - 0.1, my + 0.62], [sd * 1.75 + 0.1, my + 0.42], [sd * 1.75 + 0.3, my + 0.62]], w: 0.12, raw: true, alpha: 0.7}); // blush
+    const tx = 1.25, ty = by0 + bh + 0.15;
+    s.push({pts: [[tx, ty], [tx - 1.0, ty + 0.8], [tx - 1.15, ty - 0.05], [tx, ty], [tx + 1.0, ty + 0.8], [tx + 1.15, ty - 0.05], [tx, ty]], w: 0.22});   // bow
+    const ay = by + D.shY * k, hug = q.hug || 0, cheek = q.cheek || 0;                                     // stick arms with dot hands
+    for (const sd of [-1, 1]) {
+      const x0 = sd * bw / 2; let hx = x0 + sd * 1.9, hy = ay - 3.0;
+      if (sd < 0 && cheek > 0) { hx = lerp2(hx, -1.95, cheek); hy = lerp2(hy, my + 0.5, cheek); }
+      if (hug > 0) { hx = lerp2(hx, x0 + 2.6, hug); hy = lerp2(hy, ay + 0.6, hug); }
+      const ex2 = (x0 + hx) / 2 + sd * 0.7 * (1 - hug), ey2 = (ay + hy) / 2 - 0.6;
+      s.push({pts: [[x0, ay], [ex2, ey2], [hx, hy]], w: 0.3}); s.push({pts: [[hx, hy]], dot: 0.36});
+    }
+    const kick = q.kick || 0;                                                                              // legs with little heels; the right one pops up behind
+    for (const sd of [-1, 1]) {
+      const hx = sd * 1.1, kk = sd > 0 ? kick : 0, fx = hx + sd * 0.05 + 1.6 * kk, fy = 0.45 + 2.6 * kk, kx = (hx + fx) / 2 + 0.9 * kk, ky = (by0 + fy) / 2 - 0.4 * kk;
+      s.push({pts: [[hx, by0 + 0.4], [kx, ky], [fx, fy]], w: 0.3});
+      const tA = -0.15 + kk * 1.3; s.push({pts: [[fx, fy], [fx + sd * 0.75 * Math.cos(tA), fy + 0.75 * Math.sin(tA) * (kk ? 1 : 0.2)], [fx + sd * 1.0 * Math.cos(tA), fy + 0.12]], w: 0.24});
+      s.push({pts: [[fx + 0.05, fy], [fx + 0.02, fy - 0.4 + 0.4 * kk]], w: 0.18});
+    }
     return s;
   };
+  const lerp2 = (a, b, u) => a + (b - a) * u;
   /* The ground line the chalk draws for the stickman (x0..x1 at height y): one long, slightly wavy stroke. */
   P.ground = function (x0, x1, y) { const pts = []; for (let i = 0; i <= 24; i++) { const u = i / 24; pts.push([x0 + (x1 - x0) * u, y + Math.sin(u * 9.3) * 0.12 + Math.sin(u * 23) * 0.05]); } return [{pts, w: 0.78, raw: true}]; };
   /* The idea bulb (origin at the glass centre). */
