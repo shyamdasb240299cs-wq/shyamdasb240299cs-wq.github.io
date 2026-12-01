@@ -54,7 +54,6 @@
       CD.poseDuster(DK, s.duster);
       CD.placeChalk(W3.chalk, [2.5, -1.28, 4.6], [1, 0, 0]);
       W3.box.position.set(-28, -2.0, 4.8);
-      W3.boxChalks.forEach((c, k) => { c.position.set(-3.2 + k * 1.28, 4.5 + (k % 3) * 0.5, -1.2 + (k % 2) * 1.8); c.rotation.set(0.05 * (k % 2 ? 1 : -1), 0, (k - 2.5) * 0.04); });
       CD.setShot(W3.cam, s.shot);
       W3.R.render(W3.S, W3.cam);
       ctx.drawImage(W3.R.domElement, 0, 0, 1080, 1920);

@@ -11,28 +11,34 @@
 
   // ------------------------------------------------------------------ setup
   P.init = function (W3) {
-    // one slate for the whole board; the painted area is a crop of it, so the two meshes meet without a seam
-    const BD = CD.BOARD, bw = Math.round((BD.x1 - BD.x0) * B.px), bh = Math.round((BD.y1 - BD.y0) * B.px), big = makeSlate(bw, bh);
-    slate = CD.cvs(B.W, B.H); slate.getContext('2d').drawImage(big, Math.round((B.x0 - BD.x0) * B.px), Math.round((BD.y1 - B.y1) * B.px), B.W, B.H, 0, 0, B.W, B.H);
-    if (W3) { W3.staticCanvas.getContext('2d').drawImage(big, 0, 0); W3.staticTex.needsUpdate = true; }
+    // the painted area's slate at full resolution; the static rest of the board gets its own (it is outside the shot),
+    // with a scaled copy of the painted area's slate pasted in where the two meet, so there is no seam
+    slate = makeSlate(B.W, B.H, B.px, 0);
+    if (W3) {
+      const sc = W3.staticCanvas, spx = sc.px || B.px, BD = CD.BOARD, sx = sc.getContext('2d');
+      sx.drawImage(makeSlate(sc.width, sc.height, spx, 5), 0, 0);
+      sx.drawImage(slate, (B.x0 - BD.x0) * spx, (BD.y1 - B.y1) * spx, (B.x1 - B.x0) * spx, (B.y1 - B.y0) * spx);
+      W3.staticTex.needsUpdate = true;
+    }
     grainC = makeGrain();
     L = CD.cvs(B.W, B.H); lx = L.getContext('2d');
     bloom = CD.cvs(Math.round(B.W / 4), Math.round(B.H / 4));
   };
-  function makeSlate(SW, SH) {
-    const c = CD.cvs(SW, SH), x = c.getContext('2d'), B = {W: SW, H: SH};
-    const g = x.createLinearGradient(0, 0, 0, B.H); g.addColorStop(0, '#1B1E21'); g.addColorStop(1, '#17191C'); x.fillStyle = g; x.fillRect(0, 0, B.W, B.H);
-    for (let i = 0; i < 70; i++) { const cx = hash(i, 301) * B.W, cy = hash(i, 302) * B.H, r = 120 + hash(i, 303) * 520, light = hash(i, 304) > 0.6;
-      const q = x.createRadialGradient(cx, cy, 0, cx, cy, r); q.addColorStop(0, light ? 'rgba(210,218,224,0.022)' : 'rgba(0,0,0,0.13)'); q.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = q; x.fillRect(cx - r, cy - r, 2 * r, 2 * r); }
+  /* Slate: near-black with soft cloudy variation, a few ghost arcs of old wiping, fine speckle. pc = px per cm. */
+  function makeSlate(SW, SH, pc, seed) {
+    const c = CD.cvs(SW, SH), x = c.getContext('2d'), B = {W: SW, H: SH}, k = pc / 24;
+    const g = x.createLinearGradient(0, 0, 0, B.H); g.addColorStop(0, '#1C1F22'); g.addColorStop(1, '#17191C'); x.fillStyle = g; x.fillRect(0, 0, B.W, B.H);
+    for (let i = 0; i < 70; i++) { const cx = hash(i, 301 + seed) * B.W, cy = hash(i, 302 + seed) * B.H, r = (120 + hash(i, 303) * 520) * k, light = hash(i, 304) > 0.6;
+      const q = x.createRadialGradient(cx, cy, 0, cx, cy, r); q.addColorStop(0, light ? 'rgba(210,218,224,0.024)' : 'rgba(0,0,0,0.13)'); q.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = q; x.fillRect(cx - r, cy - r, 2 * r, 2 * r); }
     // a few ghostly arcs of old wiping, barely there
-    x.save(); x.filter = 'blur(18px)'; x.lineCap = 'round';
-    for (let i = 0; i < 7; i++) { const cx = hash(i, 311) * B.W, cy = hash(i, 312) * B.H * 0.85, R = 200 + hash(i, 313) * 420, a0 = hash(i, 314) * 6.28;
-      x.strokeStyle = `rgba(225,230,236,${(0.007 + hash(i, 316) * 0.008).toFixed(4)})`; x.lineWidth = 110 + hash(i, 317) * 120; x.beginPath(); x.arc(cx, cy, R, a0, a0 + 1 + hash(i, 315) * 1.4); x.stroke(); }
+    x.save(); x.filter = `blur(${Math.round(18 * k)}px)`; x.lineCap = 'round';
+    for (let i = 0; i < 7; i++) { const cx = hash(i, 311 + seed) * B.W, cy = hash(i, 312 + seed) * B.H * 0.85, R = (200 + hash(i, 313) * 420) * k, a0 = hash(i, 314) * 6.28;
+      x.strokeStyle = `rgba(225,230,236,${(0.007 + hash(i, 316) * 0.008).toFixed(4)})`; x.lineWidth = (110 + hash(i, 317) * 120) * k; x.beginPath(); x.arc(cx, cy, R, a0, a0 + 1 + hash(i, 315) * 1.4); x.stroke(); }
     x.restore();
     const id = x.getImageData(0, 0, B.W, B.H), d = id.data;
-    for (let i = 0, k = 0; i < d.length; i += 4, k++) { const n = (hash(k, 77) - 0.5) * 9; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+    for (let i = 0, j = 0; i < d.length; i += 4, j++) { const n = (hash(j, 77 + seed) - 0.5) * 9; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
     x.putImageData(id, 0, 0);
-    for (let i = 0; i < 420; i++) { x.fillStyle = `rgba(232,236,240,${(0.03 + hash(i, 331) * 0.07).toFixed(3)})`; x.beginPath(); x.arc(hash(i, 333) * B.W, hash(i, 334) * B.H, 0.7 + hash(i, 332) * 1.6, 0, 7); x.fill(); }
+    for (let i = 0; i < 420 * (SW * SH) / (2208 * 1824); i++) { x.fillStyle = `rgba(232,236,240,${(0.03 + hash(i, 331) * 0.07).toFixed(3)})`; x.beginPath(); x.arc(hash(i, 333 + seed) * B.W, hash(i, 334 + seed) * B.H, (0.7 + hash(i, 332) * 1.6) * Math.max(0.6, k), 0, 7); x.fill(); }
     return c;
   }
   /* Grey grain multiplied into the chalk: the board's tooth breaks the strokes up (fine specks + soft blotches). */
@@ -105,22 +111,48 @@
   const lenCache = new Map();
   function strokePoly(s) { if (s.dot) return [s.pts[0]]; const pts = s.closed ? s.pts.concat([s.pts[0]]) : s.pts; return s.raw ? pts : K.spline(pts, s.tau == null ? 0.5 : s.tau, 8); }
   function plen(p) { let l = 0; for (let i = 1; i < p.length; i++) l += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return l; }
+  /* Layout of a drawing: segments (strokes and the pen's travel between them) with their arc lengths, and the share of
+     the drawing time each one gets (a hand slows into and out of every stroke, and a short stroke still takes a moment). */
   P.layout = function (key, strokes) {
     let lay = key ? lenCache.get(key) : null; if (lay && lay.n === strokes.length) return lay;
     const segs = []; let acc = 0, prev = null;
     strokes.forEach((s, i) => { const poly = strokePoly(s), L0 = s.dot ? s.dot * 4 : Math.max(0.2, plen(poly));
       if (prev) { const d = Math.hypot(poly[0][0] - prev[0], poly[0][1] - prev[1]) * 0.55 + 0.8; segs.push({travel: true, from: prev, to: poly[0], a: acc, b: acc + d}); acc += d; }
-      segs.push({i, a: acc, b: acc + L0}); acc += L0; prev = poly[poly.length - 1]; });
+      segs.push({i, a: acc, b: acc + L0, poly}); acc += L0; prev = poly[poly.length - 1]; });
+    let tw = 0; for (const sg of segs) { sg.wa = tw; tw += sg.travel ? 0.55 * Math.pow(sg.b - sg.a, 0.8) + 0.12 : Math.pow(sg.b - sg.a, 0.9) + 0.3; sg.wb = tw; }
+    for (const sg of segs) { sg.ta = sg.wa / tw; sg.tb = sg.wb / tw; }
     lay = {segs, total: acc, n: strokes.length}; if (key) lenCache.set(key, lay); return lay;
   };
+  /* time fraction u -> arc length U; eased: each segment eases in and out (never quite stopping) */
+  function arcAt(lay, u, eased) {
+    u = Math.max(0, Math.min(1, u)); if (!eased) return u * lay.total;
+    for (const sg of lay.segs) if (u <= sg.tb) { const f = (u - sg.ta) / Math.max(1e-6, sg.tb - sg.ta), e = 0.65 * f * f * (3 - 2 * f) + 0.35 * f; return sg.a + (sg.b - sg.a) * e; }
+    return lay.total;
+  }
+  /* Where the chalk is for a drawing at u, without drawing it: {pen, penUp, stroke (index or -1), done} */
+  P.penAt = function (strokes, xf, u, o = {}) {
+    const lay = P.layout(o.key || null, strokes), U = arcAt(lay, u, o.ease !== false);
+    for (const sg of lay.segs) {
+      if (U >= sg.b) continue; if (U < sg.a) break;
+      const w = (U - sg.a) / (sg.b - sg.a);
+      if (sg.travel) { const e = w * w * (3 - 2 * w); return {pen: xfPt(xf, [sg.from[0] + (sg.to[0] - sg.from[0]) * e, sg.from[1] + (sg.to[1] - sg.from[1]) * e]), penUp: Math.sin(Math.PI * w), stroke: -1, done: false}; }
+      const s = strokes[sg.i]; if (s.dot) return {pen: xfPt(xf, s.pts[0]), penUp: 0, stroke: sg.i, done: false};
+      const pts = K.cut(sg.poly, w); return {pen: xfPt(xf, pts[pts.length - 1]), penUp: 0, stroke: sg.i, done: false};
+    }
+    return {pen: null, penUp: 0, stroke: -1, done: U >= lay.total - 1e-6};
+  };
+  /* The strokes' time windows within the drawing (fractions of its duration), for the chalk sounds. */
+  P.strokeTimes = function (strokes, o = {}) { const lay = P.layout(o.key || null, strokes); return lay.segs.filter(sg => !sg.travel).map(sg => ({u0: sg.ta, u1: sg.tb, len: sg.b - sg.a, dot: !!strokes[sg.i].dot})); };
+  /* A drawing: strokes [{pts (local cm, spline control points), w, closed, dot: r, fill}] drawn through xf, revealed by u
+     (0..1 of the drawing's time; eased per stroke unless o.ease === false). Returns {pen (board cm) | null, penUp, done}. */
   P.drawing = function (strokes, xf, u = 1, o = {}) {
-    const lay = P.layout(o.key || null, strokes), U = Math.max(0, Math.min(1, u)) * lay.total; let pen = null, penUp = 0;
+    const lay = P.layout(o.key || null, strokes), U = arcAt(lay, u, o.ease !== false); let pen = null, penUp = 0;
     for (const sg of lay.segs) {
       if (sg.travel) { if (U > sg.a && U < sg.b) { const w = (U - sg.a) / (sg.b - sg.a), e = w * w * (3 - 2 * w); pen = xfPt(xf, [sg.from[0] + (sg.to[0] - sg.from[0]) * e, sg.from[1] + (sg.to[1] - sg.from[1]) * e]); penUp = Math.sin(Math.PI * w); } continue; }
       const s = strokes[sg.i], por = Math.max(0, Math.min(1, (U - sg.a) / (sg.b - sg.a))); if (por <= 0) continue;
       const col = s.color || o.color, al = (s.alpha == null ? 1 : s.alpha) * (o.alpha == null ? 1 : o.alpha);
       if (s.dot) { const c = xfPt(xf, s.pts[0]); P.dot(c[0], c[1], s.dot * Math.min(1, por * 1.5) * (xf.sx || 1), {color: col, alpha: al}); if (por < 1) pen = c; continue; }
-      const poly = strokePoly(s).map(p => xfPt(xf, p));
+      const poly = sg.poly.map(p => xfPt(xf, p));
       if (s.fill && por >= 1) P.fillPoly(poly, {color: col, alpha: al * (s.fill === true ? 1 : s.fill)});
       const e = chalkLine(poly, (s.w || 0.7) * (o.wk || 1), por, 11 + sg.i * 7, {color: col, alpha: al}); if (por < 1) pen = e;
     }
@@ -211,7 +243,7 @@
       const hx = sd * 1.1, kk = sd > 0 ? kick : 0, fx = hx + sd * 0.05 + 1.6 * kk, fy = 0.45 + 2.6 * kk, kx = (hx + fx) / 2 + 0.9 * kk, ky = (by0 + fy) / 2 - 0.4 * kk;
       s.push({pts: [[hx, by0 + 0.4], [kx, ky], [fx, fy]], w: 0.3});
       const tA = -0.15 + kk * 1.3; s.push({pts: [[fx, fy], [fx + sd * 0.75 * Math.cos(tA), fy + 0.75 * Math.sin(tA) * (kk ? 1 : 0.2)], [fx + sd * 1.0 * Math.cos(tA), fy + 0.12]], w: 0.24});
-      s.push({pts: [[fx + 0.05, fy], [fx + 0.02, fy - 0.4 + 0.4 * kk]], w: 0.18});
+      s.push({pts: [[fx + 0.05, fy], [fx + 0.02, fy - 0.28 + 0.28 * kk]], w: 0.18});
     }
     return s;
   };

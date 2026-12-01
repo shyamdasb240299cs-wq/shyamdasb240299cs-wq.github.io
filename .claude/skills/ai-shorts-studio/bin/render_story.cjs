@@ -2,7 +2,7 @@
 // Render a stickman story (stories/<name>/story.js) to MP4: 1080×1920, 30 fps, H.264 + AAC.
 //   node bin/render_story.cjs <story_dir> <out.mp4> [--global PencilLove] [--file story.js] [--data words.json] [--vo vo.mp3]
 //        [--workers 3] [--music bed.mp3 --music-db -20] [--from 0 --to 10] [--preview] [--scale 1.3333 --fps 60 --crf 14]
-//        [--scripts engine/vendor/three-r149.min.js]  (extra libraries, loaded before the engine; --file takes a comma list)
+//        [--scripts engine/vendor/three-r149.min.js]  (extra libraries, loaded before the engine; --file takes a comma list) [--jpeg]
 // --scale renders the 1080×1920 design at a higher resolution (1.3333 = 1440×2560); --fps 60 for smoother motion.
 // The story registers window.<global> = {init(lib, penFont, data), frame(ctx, t), duration, events}.
 // Sound: the story's events are synthesised by bin/sfx.py and ducked under the voiceover (--vo);
@@ -30,7 +30,7 @@ ${scriptTags(dir)}
 <script>const S = window['${G}']; const cv = document.getElementById('c'), x = cv.getContext('2d');
 const fontsReady = document.fonts ? Promise.all(['800 60px "Shantell Hand"', '700 60px "Shantell Hand"', '800 60px "Bricolage Slam"', '700 60px "Caveat"', '600 40px "JetBrains Mono"'].map(f => document.fonts.load(f))).then(() => document.fonts.ready) : Promise.resolve();
 window.ready = fontsReady.then(() => { const info = S.init(${lib}, ${pen}, ${data}); window.info = {duration: info.duration, events: info.events}; return window.info; });
-window.frameAt = (t, type) => { x.setTransform(${SC}, 0, 0, ${SC}, 0, 0); S.frame(x, t); return cv.toDataURL(type, 0.94); };</script></body></html>`;
+window.frameAt = (t, type) => { x.setTransform(${SC}, 0, 0, ${SC}, 0, 0); S.frame(x, t); return cv.toDataURL(type, 0.96); };</script></body></html>`;
   const hostFile = path.join(tmp, 'host.html'); fs.writeFileSync(hostFile, host);
   const browser = await chromium.launch(); const t0 = Date.now();
   try {
@@ -42,8 +42,8 @@ window.frameAt = (t, type) => { x.setTransform(${SC}, 0, 0, ${SC}, 0, 0); S.fram
       const a = f0 + w * per, b = Math.min(f1, a + per); if (a >= b) return;
       const seg = path.join(tmp, `seg${w}.mp4`); segs[w] = seg;
       const page = await browser.newPage(); page.on('pageerror', e => console.error('page error:', e.message)); await page.goto('file://' + hostFile); await page.evaluate(() => window.ready);
-      const type = preview ? 'image/jpeg' : 'image/png';
-      await ffmpeg(['-f', 'image2pipe', '-framerate', String(fps), '-c:v', preview ? 'mjpeg' : 'png', '-i', '-', ...(preview ? ['-vf', 'scale=540:960'] : []),
+      const jpeg = preview || flag('--jpeg'), type = jpeg ? 'image/jpeg' : 'image/png'; // --jpeg: much faster frame encoding for heavy WebGL scenes
+      await ffmpeg(['-f', 'image2pipe', '-framerate', String(fps), '-c:v', jpeg ? 'mjpeg' : 'png', '-i', '-', ...(preview ? ['-vf', 'scale=540:960'] : []),
         '-c:v', 'libx264', '-preset', preview ? 'veryfast' : 'slow', '-crf', preview ? '24' : crf, '-tune', 'animation', '-profile:v', 'high', '-pix_fmt', 'yuv420p',
         '-g', String(Math.round(fps / 2)), '-bf', '2', '-flags', '+cgop', '-r', String(fps), seg], async stdin => {
         for (let f = a; f < b; f++) {

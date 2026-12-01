@@ -4,9 +4,12 @@
     python bin/sfx.py events.json duration out.wav
 
 events.json: [{"t": seconds, "type": "pop|tick|whoosh|whip|rise|wipe|hit|card|ding|stamp|slot|type|swish|thump|scribble|step|slap|boing|thud|erase", "p": pitch or duration}]
-Every sound is generated from noise and sine waves, so there is no licensing to track.
+Synthesised kinds are generated from noise and sine waves (no licensing to track).
+Recorded samples: {"t", "src": name in the sound library (shorts-work/sfx-lib/<name>.wav, or $SFX_LIB), "ss": start s,
+"d": duration s, "g": gain dB, "rate": playback speed (pitch), "fi"/"fo": fade in/out s, "pan": -1..1, "loop": true}.
+The library's sources and licences are listed in its SOURCES.md. Output is stereo.
 """
-import json, math, sys, wave
+import json, math, os, sys, wave
 
 import numpy as np
 
@@ -146,23 +149,55 @@ def make(kind, p, seed):
     return np.zeros(1)
 
 
+LIB = os.environ.get("SFX_LIB") or os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "shorts-work", "sfx-lib"))
+_cache = {}
+
+
+def load(name):
+    if name not in _cache:
+        with wave.open(os.path.join(LIB, name + ".wav")) as w:
+            x = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float64) / 32768.0
+            if w.getnchannels() > 1:
+                x = x.reshape(-1, w.getnchannels()).mean(axis=1)
+        _cache[name] = x
+    return _cache[name]
+
+
+def sample(e):
+    x = load(e["src"]); rate = float(e.get("rate", 1.0)); ss = int(float(e.get("ss", 0)) * SR)
+    d = float(e.get("d", (len(x) - ss) / SR / rate)); need = int(d * SR * rate) + 2
+    seg = x[ss:ss + need]
+    if e.get("loop") and len(seg) < need:
+        reps = int(np.ceil(need / max(1, len(x) - ss))) + 1; seg = np.tile(x[ss:], reps)[:need]
+    if rate != 1.0 and len(seg) > 2:
+        n = int(len(seg) / rate); seg = np.interp(np.arange(n) * rate, np.arange(len(seg)), seg)
+    seg = seg[: int(d * SR)].copy(); n = len(seg)
+    if n == 0:
+        return seg
+    fi, fo = int(float(e.get("fi", 0.004)) * SR), int(float(e.get("fo", 0.03)) * SR)
+    if fi > 0: seg[: min(fi, n)] *= np.linspace(0, 1, min(fi, n))
+    if fo > 0: seg[-min(fo, n):] *= np.linspace(1, 0, min(fo, n))
+    return seg * 10 ** (float(e.get("g", 0)) / 20)
+
+
 def main():
     events = json.load(open(sys.argv[1]))
     dur = float(sys.argv[2])
-    out = np.zeros(int((dur + 1.5) * SR))
+    out = np.zeros((int((dur + 1.5) * SR), 2))
     for k, e in enumerate(events):
-        s = make(e["type"], e.get("p"), 1000 + k)
+        s = sample(e) if "src" in e else make(e["type"], e.get("p"), 1000 + k) * 10 ** (float(e.get("g", 0)) / 20)
         i = int(max(0, e["t"]) * SR)
-        if i >= len(out):
+        if i >= len(out) or len(s) == 0:
             continue
-        out[i:i + len(s)] += s[: len(out) - i]
+        pan = max(-1.0, min(1.0, float(e.get("pan", 0)))); gl, gr = np.cos((pan + 1) * np.pi / 4), np.sin((pan + 1) * np.pi / 4)
+        m = min(len(s), len(out) - i); out[i:i + m, 0] += s[:m] * gl * 1.414; out[i:i + m, 1] += s[:m] * gr * 1.414
     out = out[: int(dur * SR)]
     peak = np.max(np.abs(out)) or 1.0
     if peak > 0.89:
         out *= 0.89 / peak
     pcm = (out * 32767).astype("<i2")
     with wave.open(sys.argv[3], "wb") as w:
-        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(pcm.tobytes())
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes(pcm.tobytes())
     print(f"sfx: {len(events)} cues, {dur:.2f}s -> {sys.argv[3]}")
 
 

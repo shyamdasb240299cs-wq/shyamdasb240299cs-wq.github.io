@@ -612,7 +612,8 @@
       ink = it.far ? (st.farInk || mixHex(st.ink, st.bg, 1 - st.far)) : st.ink;
       ctx.save();
       // style.clipLegs (screen y): legs and feet end there (erased below), the rest of the figure is untouched
-      if (st.clipLegs != null && /Leg|Foot/.test(it.id || '')) { ctx.beginPath(); ctx.rect(-1e5, -1e5, 2e5, 1e5 + st.clipLegs); ctx.clip(); }
+      // (a number for both legs, or {l, r} per leg)
+      if (st.clipLegs != null && /Leg|Foot/.test(it.id || '')) { const cy = typeof st.clipLegs === 'object' ? st.clipLegs[it.id[0]] : st.clipLegs; if (cy != null) { ctx.beginPath(); ctx.rect(-1e5, -1e5, 2e5, 1e5 + cy); ctx.clip(); } }
       if (it.line) {
         const pts = cut(it.pts, por);
         if (pts.length > 1) {
